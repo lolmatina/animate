@@ -16,6 +16,9 @@ importers:
 
   apps/playground:
     dependencies:
+      '@ani-mate/element':
+        specifier: workspace:*
+        version: link:../../packages/element
       '@ani-mate/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
@@ -27,7 +30,11 @@ importers:
         specifier: ^8.4.0
         version: 8.4.0
 
-  packages/element: {}
+  packages/element:
+    dependencies:
+      '@ani-mate/runtime':
+        specifier: workspace:*
+        version: link:../runtime
 
   packages/react: {}
 

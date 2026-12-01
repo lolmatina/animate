@@ -4,5 +4,17 @@
   "private": true,
   "license": "MIT",
   "type": "module",
-  "description": "<ani-mate> web component. Implemented in phase 1."
+  "description": "<ani-mate> web component for the AniMate runtime.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "sideEffects": [
+    "./src/index.ts"
+  ],
+  "scripts": {
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@ani-mate/runtime": "workspace:*"
+  }
 }

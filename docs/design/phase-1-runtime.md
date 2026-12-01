@@ -1,6 +1,6 @@
 # Phase 1 design: Runtime
 
-Status: **approved; implementation in progress** (milestones 1–4 done, see section 8). Goal of Phase 1 (from the README roadmap): play hand-written files in the browser.
+Status: **approved; implementation in progress** (milestones 1–5 done, see section 8). Goal of Phase 1 (from the README roadmap): play hand-written files in the browser.
 
 This doc records the hard-to-change decisions for Phase 1 and the milestones to implement them. Decisions marked **Agreed** were discussed individually; decisions marked **Proposed** were approved with the doc as a whole. Changes made during implementation (measured sizes, budget, final trait) are recorded in the section they affect.
 
@@ -282,7 +282,7 @@ State machine options from the README draft (`stateMachine`, `setInput`, `fire`)
 Settled in milestone 4:
 
 - **Loading is signaled by the promise only.** `AniMate.load` resolves once frame 0 is drawn and rejects on any error (fetch failure or HTTP error, invalid file, unknown artboard, animation, fit or alignment, both or neither of `src`/`data`). `on()` takes only `"complete"` and `"loop"`; the `<ani-mate>` element dispatches its DOM `load`/`error` from the promise.
-- **Read-only getters** beyond the draft: `renderer` (the backend in use after any fallback), `animations` (names) and `animation` (current name). The playground needs them.
+- **Read-only getters** beyond the draft: `renderer` (the backend in use after any fallback), `animations` (names) and `animation` (current name). The playground needs them. Milestone 5 adds `artboardSize` and `setLayout(fit, alignment)` for the element (section 6).
 - `play(name)` switches only when `name` is not the current animation (otherwise it resumes); unknown names throw. Methods after `destroy()` do nothing; `destroy()` is idempotent.
 - **`renderer: "webgl2"` falls back to Canvas2D** with one console warning per page when WebGL2 is unavailable. A failed `getContext("webgl2")` leaves the canvas free for `"2d"`. `destroy()` calls `WEBGL_lose_context.loseContext()` so the context slot (about 16 per page) is freed at once.
 - **Unsized canvases are pinned.** A canvas whose layout size follows its `width`/`height` attributes would grow on every resize. On its first layout, the runtime changes the attributes by different factors per axis and checks whether the layout follows. If both axes follow, it sets inline `style.width/height` to the artboard size (CSS px); if one axis follows, it pins that axis to the artboard's aspect ratio. CSS-sized canvases are never touched.
@@ -324,6 +324,18 @@ Settled in milestone 4:
 - Changing `src` destroys and reloads; changing `animation` calls `play(name)`; disconnecting destroys the instance; reconnecting loads again.
 - `import "@ani-mate/element"` registers the element, guarded against double registration.
 
+Settled in milestone 5:
+
+- **`autoplay` is on unless its value is `"false"`** (`<ani-mate autoplay="false">`), matching the JS option. The `.autoplay` property is a boolean: `false` sets `autoplay="false"`, `true` removes the attribute. It is read at load.
+- **Live attributes:** `fit` and `alignment` apply without restarting, through the new `AniMate.setLayout(fit, alignment)`. `animation` calls `play(name)`. `src`, `artboard`, `renderer` and `ignore-reduced-motion` reload. A change made while a load is in flight reloads too (the file is cached).
+- **Reloads** are batched per task (a microtask), so several attribute changes cause one load. They load into a fresh canvas stacked above the current one, which stays visible until the new frame 0 is drawn, so there is no blank flash. A load superseded by a newer one is destroyed when it finishes. A failed reload removes the old instance too, so the element reflects its current `src`.
+- **Disconnect** destroys in a microtask, and only if the element is still disconnected. Moving an element (remove and insert in one task, as list reorders do) keeps it playing.
+- **Sizing:** `:host { display: block; position: relative }`, and the canvas is absolutely positioned to fill the host, so it never sizes the host. The default `aspect-ratio` comes from a per-element constructable stylesheet (`:host { aspect-ratio: w / h }`), which page CSS on the element overrides. Before the first load the host has no aspect ratio, so its height is 0 unless CSS gives it one. Removing `src` clears the aspect ratio.
+- **Events:** `load`, `error` (`detail` = the error), `complete` and `loop` are non-bubbling `CustomEvent`s, like native `load`/`error`, so `onload`/`onerror` handlers work. Errors from live attribute changes (an unknown `animation`) are reported as `error` events rather than thrown. `AniMateElementEventMap` types the listeners.
+- **SSR-safe import:** the module can be imported where `HTMLElement` does not exist; it only defines the element when `customElements` exists.
+- **Runtime additions for the element:** `AniMate.artboardSize` (for the aspect ratio) and `AniMate.setLayout`.
+- **Browser check** (headless Chromium): 25 element checks pass. They cover the load event and instance, artboard aspect and DPR backing size, author CSS overriding size, `autoplay="false"` and its property, live fit/alignment/animation, an unknown animation reported as `error`, reload batching with the old frame kept during load, a renderer switch, rapid `src` races, error events and cleanup, move vs remove vs reconnect, removing `src`, `complete`/`loop` and `onload`, reduced motion with `ignore-reduced-motion`, and double import. The playground's new `elements.html` (one `<ani-mate>` per fixture, with live renderer and fit pickers) renders every fixture with both backends and logs nothing to the console.
+
 ## 7. Testing and budgets — Agreed
 
 - **Fixtures**: hand-written JSON files in `fixtures/` covering each node type, paint type, ease type, loop mode, nested transforms with origins, group opacity (layer and fast path), and invalid files (bad order, unknown property, future version).
@@ -342,7 +354,7 @@ Each milestone ends with all CI checks green.
 2. ✅ **Geometry and WebGL2** (commit `2f829ee`). `animate-geometry` (paths, bounds, lyon), redesigned `Renderer` trait, WebGL2 backend with layers and gradients, draw-command goldens. Measured lyon size and raised the budget (section 4.5). Playground renders fixtures through an interim `Player`.
 3. ✅ **Canvas2D.** `animate-render-canvas2d` with layers and gradients (section 4.4). The interim `Player` takes a renderer name; the playground toggles backends (`#fixture/webgl2` in the URL hash, Canvas2D by default).
 4. ✅ **Runtime API and scheduler.** Replace the interim `Player` with the `Engine` bindings; `@ani-mate/runtime` with `AniMate.load`, the scheduler, observers, reduced motion, fit/alignment (section 5). The playground uses `AniMate.load` and gains fit and alignment pickers.
-5. **`<ani-mate>` element.** `@ani-mate/element`.
+5. ✅ **`<ani-mate>` element.** `@ani-mate/element` (section 6). The playground gains `elements.html`, a grid with one element per fixture.
 6. **Pixel snapshots and stress test.** Playwright setup, snapshot fixtures, 50-instance page, CI wiring. Update the README roadmap Status and CLAUDE.md.
 
 ## 9. Open items

@@ -148,6 +148,22 @@ export class AniMate {
     return this.#destroyed ? undefined : this.#engine.animation(this.#client.id);
   }
 
+  /** The artboard's size in artboard units (CSS px at fit "none"). */
+  get artboardSize(): { width: number; height: number } {
+    const [width, height] = this.#client.artboardSize;
+    return { width, height };
+  }
+
+  /**
+   * Changes fit and alignment without restarting playback. Throws for
+   * unknown names.
+   */
+  setLayout(fit: Fit, alignment: Alignment): void {
+    if (this.#destroyed) return;
+    this.#engine.set_layout(this.#client.id, fit, alignment);
+    this.#engine.draw(this.#client.id);
+  }
+
   /**
    * Resumes playback. With `name`, switches to that animation first (from
    * time 0) unless it is already the current one. Throws for unknown names.

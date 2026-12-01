@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AniMate playground: elements</title>
+    <style>
+      body {
+        margin: 0;
+        padding: 48px 16px 16px;
+        background: #121217;
+        color: #ddd;
+        font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      }
+      #grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+        gap: 16px;
+        align-items: start;
+      }
+      figure {
+        margin: 0;
+        background: #1c1c23;
+        border-radius: 6px;
+        overflow: hidden;
+      }
+      figcaption {
+        padding: 4px 8px;
+        display: flex;
+        justify-content: space-between;
+      }
+      #controls {
+        position: fixed;
+        top: 8px;
+        right: 8px;
+        display: flex;
+        gap: 8px;
+        align-items: center;
+      }
+      select,
+      a {
+        font: inherit;
+        color: inherit;
+      }
+      select {
+        background: #24242c;
+        border: 1px solid #3a3a46;
+        border-radius: 4px;
+        padding: 2px 4px;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="controls">
+      <a href="./">single</a>
+      <select id="renderer" aria-label="Renderer">
+        <option value="canvas2d">canvas2d</option>
+        <option value="webgl2">webgl2</option>
+      </select>
+      <select id="fit" aria-label="Fit">
+        <option>contain</option>
+        <option>cover</option>
+        <option>fill</option>
+        <option>none</option>
+      </select>
+    </div>
+    <div id="grid"></div>
+    <script type="module" src="/src/elements.ts"></script>
+  </body>
+</html>
