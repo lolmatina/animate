@@ -5,7 +5,8 @@
   "license": "MIT",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./debug": "./src/debug.ts"
   },
   "scripts": {
     "typecheck": "tsc -p ."

@@ -1,6 +1,6 @@
 # Phase 1 design: Runtime
 
-Status: **approved; implementation in progress** (milestones 1–3 done, see section 8). Goal of Phase 1 (from the README roadmap): play hand-written files in the browser.
+Status: **approved; implementation in progress** (milestones 1–4 done, see section 8). Goal of Phase 1 (from the README roadmap): play hand-written files in the browser.
 
 This doc records the hard-to-change decisions for Phase 1 and the milestones to implement them. Decisions marked **Agreed** were discussed individually; decisions marked **Proposed** were approved with the doc as a whole. Changes made during implementation (measured sizes, budget, final trait) are recorded in the section they affect.
 
@@ -272,12 +272,27 @@ anim.play(name?);   // switch animation and/or resume
 anim.pause();
 anim.stop();        // pause and seek to 0
 anim.seek(t);       // seconds
-anim.on("load" | "complete" | "loop", cb);  // returns an unsubscribe function
+anim.on("complete" | "loop", cb);  // returns an unsubscribe function
 anim.resize();      // force a size re-read (normally automatic)
 anim.destroy();
 ```
 
 State machine options from the README draft (`stateMachine`, `setInput`, `fire`) are **Phase 3** and are not part of the Phase 1 API.
+
+Settled in milestone 4:
+
+- **Loading is signaled by the promise only.** `AniMate.load` resolves once frame 0 is drawn and rejects on any error (fetch failure or HTTP error, invalid file, unknown artboard, animation, fit or alignment, both or neither of `src`/`data`). `on()` takes only `"complete"` and `"loop"`; the `<ani-mate>` element dispatches its DOM `load`/`error` from the promise.
+- **Read-only getters** beyond the draft: `renderer` (the backend in use after any fallback), `animations` (names) and `animation` (current name). The playground needs them.
+- `play(name)` switches only when `name` is not the current animation (otherwise it resumes); unknown names throw. Methods after `destroy()` do nothing; `destroy()` is idempotent.
+- **`renderer: "webgl2"` falls back to Canvas2D** with one console warning per page when WebGL2 is unavailable. A failed `getContext("webgl2")` leaves the canvas free for `"2d"`. `destroy()` calls `WEBGL_lose_context.loseContext()` so the context slot (about 16 per page) is freed at once.
+- **Unsized canvases are pinned.** A canvas whose layout size follows its `width`/`height` attributes would grow on every resize. On its first layout, the runtime changes the attributes by different factors per axis and checks whether the layout follows. If both axes follow, it sets inline `style.width/height` to the artboard size (CSS px); if one axis follows, it pins that axis to the artboard's aspect ratio. CSS-sized canvases are never touched.
+- **Canvas sizing:** backing store = CSS content size × `devicePixelRatio`, rounded. `devicePixelContentBoxSize` is used when it agrees with that within 1 px (exact snapping); it is ignored otherwise, because Chromium's DPR emulation reports CSS pixels there. After a resize, the instance is redrawn synchronously in the ResizeObserver callback, so a cleared canvas is never shown.
+- **Fit `"none"`** draws one artboard unit per CSS pixel. Fit and alignment are `animate_core::fit_transform` (alignment is a point in [-1, 1]²).
+- **Engine boundary:** `create_instance` takes the canvas and renderer name; each instance owns its renderer and `Scene` (sharing paths across instances waits for the stress test). `tick(dt)` returns the number of on-screen instances still playing; at 0 the rAF loop stops and the next frame starts from `dt = 0`. Events come from `take_events()` as `[instance, kind]` pairs. Off-screen instances are skipped entirely and resume where they paused.
+- **`prefers-reduced-motion`** is read once at load.
+- **Diagnostics:** `@ani-mate/runtime/debug` exports `onTick(cb)` with the tick's CPU time and the instance, active and playing counts. It is not part of the main API, and the playground HUD and the milestone 6 stress test use it.
+- **Measured size:** +4.8 KB gzipped (runtime total about 149 KB of 200 KB).
+- **Browser check** (headless Chromium): 37 behavior checks pass. They cover frame 0 at resolve, DPR backing size, events and unsubscribe, the idle loop stop and restart, off-screen pause and resume, reduced motion, unsized canvas pinning (bare, width-only, CSS-sized), exact fit/alignment extents, every rejection path, `src` loading, destroy, and the WebGL2 fallback (`--disable-3d-apis`). The Canvas2D vs WebGL2 fixture comparison is unchanged from milestone 3. As a data point only, 50 Canvas2D instances took a median tick of 0.7 ms (p95 2–5 ms) on SwiftShader.
 
 ### 5.2 Engine in WASM
 
@@ -326,10 +341,11 @@ Each milestone ends with all CI checks green.
 1. ✅ **Format and evaluation** (commit `0cd5987`). `animate-format` (schema, parse, validation, migration chain with a test-only chain), `animate-core` template + instance + keyframes + easing + loop modes, golden tests, first fixtures. Measured serde size (section 1.1).
 2. ✅ **Geometry and WebGL2** (commit `2f829ee`). `animate-geometry` (paths, bounds, lyon), redesigned `Renderer` trait, WebGL2 backend with layers and gradients, draw-command goldens. Measured lyon size and raised the budget (section 4.5). Playground renders fixtures through an interim `Player`.
 3. ✅ **Canvas2D.** `animate-render-canvas2d` with layers and gradients (section 4.4). The interim `Player` takes a renderer name; the playground toggles backends (`#fixture/webgl2` in the URL hash, Canvas2D by default).
-4. **Runtime API and scheduler.** Replace the interim `Player` with the `Engine` bindings; `@ani-mate/runtime` with `AniMate.load`, the scheduler, observers, reduced motion, fit/alignment.
+4. ✅ **Runtime API and scheduler.** Replace the interim `Player` with the `Engine` bindings; `@ani-mate/runtime` with `AniMate.load`, the scheduler, observers, reduced motion, fit/alignment (section 5). The playground uses `AniMate.load` and gains fit and alignment pickers.
 5. **`<ani-mate>` element.** `@ani-mate/element`.
 6. **Pixel snapshots and stress test.** Playwright setup, snapshot fixtures, 50-instance page, CI wiring. Update the README roadmap Status and CLAUDE.md.
 
 ## 9. Open items
 
-- **Intermittent Chrome warning on WebGL2 layers** (found in milestone 2): `GL_INVALID_OPERATION: glBlitFramebuffer: Blit feedback loop: the read and draw framebuffers are the same`, at most once per page load, only on fixtures that use layers (`group-opacity`), and not on every load. Ruled out so far: our own calls (with `getError()` checked after every WebGL call, about 30k calls per run, nothing fails and the warning never appears; every layer blit binds READ = multisampled framebuffer and DRAW = resolve framebuffer, which differ); page teardown (it also fires during steady rendering without reloads); a second browser tab. Rendered frames are correct (exact pixel checks on nested layers pass). Working hypothesis, unproven: a Chrome-internal blit on the canvas (presentation or readback) racing with our layer work. **Milestone 3:** it is specific to the WebGL2 backend. With the same layer fixture and real-time rendering it appeared once in 10 WebGL2 loads and never in 16 Canvas2D loads. Since Canvas2D is the default backend, this no longer blocks anything. Next step: let milestone 6's multi-frame pixel snapshots catch any visible effect.
+- **Intermittent Chrome warning on WebGL2 layers** (found in milestone 2): `GL_INVALID_OPERATION: glBlitFramebuffer: Blit feedback loop: the read and draw framebuffers are the same`, at most once per page load, only on fixtures that use layers (`group-opacity`), and not on every load. Ruled out so far: our own calls (with `getError()` checked after every WebGL call, about 30k calls per run, nothing fails and the warning never appears; every layer blit binds READ = multisampled framebuffer and DRAW = resolve framebuffer, which differ); page teardown (it also fires during steady rendering without reloads); a second browser tab. Rendered frames are correct (exact pixel checks on nested layers pass). Working hypothesis, unproven: a Chrome-internal blit on the canvas (presentation or readback) racing with our layer work. **Milestone 3:** it is specific to the WebGL2 backend. With the same layer fixture and real-time rendering it appeared once in 10 WebGL2 loads and never in 16 Canvas2D loads. Since Canvas2D is the default backend, this no longer blocks anything. **Milestone 4:** it also occurs on a fixture with no layers (`loop-modes`, 1 in 10 runs), where our code never calls `blitFramebuffer` (only `pop_layer` does). It occurs in 5 of 10 runs when the instance is destroyed (`loseContext()`). So it comes from Chrome's own handling of the WebGL canvas, not from our calls. Next step: let milestone 6's multi-frame pixel snapshots catch any visible effect.
+- **WebGL context loss is not handled** (found in milestone 4): after `webglcontextlost`, a WebGL2 instance stops drawing until it is reloaded. Options for later: restore the context and re-upload cached meshes and ramps on `webglcontextrestored`, or fall back to Canvas2D on a fresh canvas.

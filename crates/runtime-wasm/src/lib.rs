@@ -1,13 +1,14 @@
 //! wasm-bindgen bindings for the AniMate runtime.
 //!
-//! Phase 1, milestones 2–3: exposes [`Player`], which plays a file on a
-//! canvas with the Canvas2D or WebGL2 backend. The real runtime API (shared
-//! engine and scheduler) arrives in milestone 4.
+//! Exposes one [`Engine`] per page: loaded files, instances (one canvas and
+//! renderer each) and a `tick` that advances and renders every active
+//! instance. `@ani-mate/runtime` wraps it in the public JS API and the shared
+//! scheduler.
 
 // The bindings only make sense in the browser; on native targets (for
 // `cargo test --workspace`) this crate compiles to nothing.
 #![cfg(target_arch = "wasm32")]
 
-mod player;
+mod engine;
 
-pub use player::Player;
+pub use engine::Engine;

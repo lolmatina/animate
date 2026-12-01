@@ -1,4 +1,5 @@
-import { init, Player } from "@ani-mate/runtime";
+import { AniMate, type Alignment, type Fit, type Renderer } from "@ani-mate/runtime";
+import { onTick } from "@ani-mate/runtime/debug";
 
 // Every fixture, as raw JSON text, keyed by file name.
 const fixtures = Object.fromEntries(
@@ -18,6 +19,8 @@ const hud = document.querySelector<HTMLDivElement>("#hud")!;
 const fixtureSelect = document.querySelector<HTMLSelectElement>("#fixture")!;
 const animationSelect = document.querySelector<HTMLSelectElement>("#animation")!;
 const rendererSelect = document.querySelector<HTMLSelectElement>("#renderer")!;
+const fitSelect = document.querySelector<HTMLSelectElement>("#fit")!;
+const alignmentSelect = document.querySelector<HTMLSelectElement>("#alignment")!;
 
 /** The URL hash is `#fixture` or `#fixture/renderer` (default canvas2d). */
 function readHash(): { fixture: string; renderer: string } {
@@ -28,92 +31,77 @@ function readHash(): { fixture: string; renderer: string } {
   };
 }
 
-async function main() {
-  await init();
-  let player: Player | undefined;
+let anim: AniMate | undefined;
+let generation = 0;
 
-  // Keep the backing store in device pixels.
-  const resize = () => {
-    const dpr = window.devicePixelRatio || 1;
-    const w = Math.max(1, Math.round(canvas.clientWidth * dpr));
-    const h = Math.max(1, Math.round(canvas.clientHeight * dpr));
-    if (canvas.width !== w || canvas.height !== h) {
-      canvas.width = w;
-      canvas.height = h;
-      player?.resize(w, h);
-    }
-  };
-  const observer = new ResizeObserver(resize);
-
-  const load = () => {
-    const fixture = fixtureSelect.value;
-    const renderer = rendererSelect.value;
-    player?.free();
-    player = undefined;
-    // A canvas keeps the first context type it was given, so every load
-    // starts from a fresh canvas.
-    const fresh = canvas.cloneNode() as HTMLCanvasElement;
-    observer.unobserve(canvas);
-    canvas.replaceWith(fresh);
-    canvas = fresh;
-    observer.observe(canvas);
-    resize();
-    player = new Player(canvas, fixtures[fixture]!, renderer);
-    player.resize(canvas.width, canvas.height);
-    animationSelect.replaceChildren(
-      ...player.animations().map((n, i) => new Option(n, String(i))),
-    );
-    history.replaceState(null, "", renderer === "canvas2d" ? `#${fixture}` : `#${fixture}/${renderer}`);
-  };
-
-  const { fixture, renderer } = readHash();
-  fixtureSelect.replaceChildren(...Object.keys(fixtures).map((n) => new Option(n)));
-  fixtureSelect.value = fixture;
-  rendererSelect.value = renderer;
-  fixtureSelect.onchange = load;
-  rendererSelect.onchange = load;
-  animationSelect.onchange = () => player?.play(Number(animationSelect.value));
-  load();
-
-  // FPS and per-frame cost (time spent in WASM + canvas/GL calls on the main
-  // thread).
-  let frames = 0;
-  let workMs = 0;
-  let windowStart = performance.now();
-  let last = performance.now();
-
-  const tick = (now: number) => {
-    const dt = Math.min((now - last) / 1000, 0.1);
-    last = now;
-    const t0 = performance.now();
-    try {
-      player?.frame(dt);
-    } catch (err) {
-      showError(err);
-      return;
-    }
-    workMs += performance.now() - t0;
-    frames++;
-
-    if (now - windowStart >= 500) {
-      const fps = (frames * 1000) / (now - windowStart);
-      hud.textContent =
-        `fps   ${fps.toFixed(1)}\n` +
-        `frame ${(workMs / frames).toFixed(3)} ms\n` +
-        `size  ${canvas.width}×${canvas.height}\n` +
-        `via   ${rendererSelect.value}`;
-      frames = 0;
-      workMs = 0;
-      windowStart = now;
-    }
-    requestAnimationFrame(tick);
-  };
-  requestAnimationFrame(tick);
+async function load() {
+  const fixture = fixtureSelect.value;
+  const renderer = rendererSelect.value as Renderer;
+  const current = ++generation;
+  anim?.destroy();
+  anim = undefined;
+  // A canvas keeps the first context type it was given, so every load
+  // starts from a fresh canvas.
+  const fresh = canvas.cloneNode() as HTMLCanvasElement;
+  canvas.replaceWith(fresh);
+  canvas = fresh;
+  history.replaceState(
+    null,
+    "",
+    renderer === "canvas2d" ? `#${fixture}` : `#${fixture}/${renderer}`,
+  );
+  try {
+    const loaded = await AniMate.load({
+      data: fixtures[fixture]!,
+      canvas,
+      renderer,
+      fit: fitSelect.value as Fit,
+      alignment: alignmentSelect.value as Alignment,
+    });
+    // A newer load started while this one was in flight.
+    if (current !== generation) return loaded.destroy();
+    anim = loaded;
+    animationSelect.replaceChildren(...anim.animations.map((n) => new Option(n)));
+    animationSelect.value = anim.animation ?? "";
+  } catch (err) {
+    showError(err);
+  }
 }
+
+const { fixture, renderer } = readHash();
+fixtureSelect.replaceChildren(...Object.keys(fixtures).map((n) => new Option(n)));
+fixtureSelect.value = fixture;
+rendererSelect.value = renderer;
+fixtureSelect.onchange = load;
+rendererSelect.onchange = load;
+fitSelect.onchange = load;
+alignmentSelect.onchange = load;
+animationSelect.onchange = () => anim?.play(animationSelect.value);
+load();
+
+// FPS and per-tick cost (advance + render of every instance, in wasm plus
+// canvas/GL calls), averaged over half a second of ticks.
+let ticks = 0;
+let tickMs = 0;
+let windowStart = performance.now();
+onTick(({ ms }) => {
+  ticks++;
+  tickMs += ms;
+  const now = performance.now();
+  if (now - windowStart >= 500) {
+    const fps = (ticks * 1000) / (now - windowStart);
+    hud.textContent =
+      `fps   ${fps.toFixed(1)}\n` +
+      `tick  ${(tickMs / ticks).toFixed(3)} ms\n` +
+      `size  ${canvas.width}×${canvas.height}\n` +
+      `via   ${anim?.renderer ?? "-"}`;
+    ticks = 0;
+    tickMs = 0;
+    windowStart = now;
+  }
+});
 
 function showError(err: unknown) {
   hud.textContent = `error: ${err instanceof Error ? err.message : String(err)}`;
   console.error(err);
 }
-
-main().catch(showError);
