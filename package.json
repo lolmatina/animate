@@ -9,8 +9,11 @@
   "scripts": {
     "build:wasm": "wasm-pack build crates/runtime-wasm --release --target web --out-dir ../../packages/runtime/wasm --out-name runtime",
     "build:wasm:dev": "wasm-pack build crates/runtime-wasm --dev --target web --out-dir ../../packages/runtime/wasm --out-name runtime",
+    "build:editor-wasm": "wasm-pack build crates/editor-wasm --release --target web --out-dir ../../apps/editor/wasm --out-name editor",
+    "build:editor-wasm:dev": "wasm-pack build crates/editor-wasm --dev --target web --out-dir ../../apps/editor/wasm --out-name editor",
     "dev": "pnpm build:wasm:dev && pnpm --filter @ani-mate/playground dev",
-    "build": "pnpm build:wasm && pnpm -r build",
+    "dev:editor": "pnpm build:editor-wasm:dev && pnpm --filter @ani-mate/editor dev",
+    "build": "pnpm build:wasm && pnpm build:editor-wasm && pnpm -r build",
     "typecheck": "pnpm -r typecheck",
     "size": "node scripts/check-size.mjs"
   },

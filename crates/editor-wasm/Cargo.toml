@@ -9,8 +9,30 @@ publish = false
 [lib]
 crate-type = ["cdylib", "rlib"]
 
-[dependencies]
+# Browser-only crate: on native targets it compiles to nothing (see lib.rs).
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+animate-core.workspace = true
+animate-editor.workspace = true
+animate-render.workspace = true
+glow.workspace = true
 wasm-bindgen.workspace = true
+web-sys = { workspace = true, features = [
+    "HtmlCanvasElement",
+    "WebGl2RenderingContext",
+    "WebGlContextAttributes",
+] }
+
+[package.metadata.wasm-pack.profile.release]
+# rustc's wasm32 target enables these features by default; wasm-opt must accept them.
+wasm-opt = [
+    "-Oz",
+    "--enable-bulk-memory",
+    "--enable-nontrapping-float-to-int",
+    "--enable-sign-ext",
+    "--enable-mutable-globals",
+    "--enable-multivalue",
+    "--enable-reference-types",
+]
 
 [lints]
 workspace = true

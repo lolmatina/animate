@@ -8,6 +8,7 @@ import { defineConfig } from "@playwright/test";
 const platform = process.env.SNAPSHOT_PLATFORM ?? process.platform;
 const wsEndpoint = process.env.PW_WS_ENDPOINT;
 const port = 4174;
+const editorPort = 4175;
 
 export default defineConfig({
   testDir: "specs",
@@ -32,6 +33,8 @@ export default defineConfig({
   // (`--project=stress --no-deps`), so a snapshot failure does not skip it.
   projects: [
     { name: "snapshots", testMatch: /snapshots\.spec\.ts/ },
+    // The editor app's fixtures build (milestone 3 smoke test). WebGL2 only.
+    { name: "editor", testMatch: /editor\.spec\.ts/ },
     {
       name: "stress",
       testMatch: /stress\.spec\.ts/,
@@ -52,9 +55,18 @@ export default defineConfig({
   // refuses to start while its lock names a process that looks alive, and a
   // killed server from the previous invocation can linger as a zombie in a
   // container, so the lock goes stale (`--strictPort` still guards the port).
-  webServer: {
-    command: `vite preview --port ${port} --strictPort --bypass-lock`,
-    url: `http://localhost:${port}/snapshot.html`,
-    reuseExistingServer: true,
-  },
+  webServer: [
+    {
+      command: `vite preview --port ${port} --strictPort --bypass-lock`,
+      url: `http://localhost:${port}/snapshot.html`,
+      reuseExistingServer: true,
+    },
+    {
+      // apps/editor, built by `build:fixtures` (this package's `build`).
+      command: `pnpm exec vite preview --outDir dist-fixtures --port ${editorPort} --strictPort --bypass-lock`,
+      cwd: "../../apps/editor",
+      url: `http://localhost:${editorPort}/`,
+      reuseExistingServer: true,
+    },
+  ],
 });

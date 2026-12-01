@@ -10,6 +10,9 @@ publish = false
 [dependencies]
 animate-core.workspace = true
 animate-format = { workspace = true, features = ["editor"] }
+animate-geometry.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 slotmap.workspace = true
 
 [dev-dependencies]

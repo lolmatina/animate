@@ -3,11 +3,11 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Pixel snapshots and the 50-instance stress test (Playwright, headless Chromium).",
+  "description": "Pixel snapshots, the 50-instance stress test and the editor smoke test (Playwright, headless Chromium).",
   "scripts": {
-    "build": "vite build",
-    "test": "vite build && playwright test",
-    "test:update": "vite build && playwright test --update-snapshots",
+    "build": "vite build && pnpm --filter @ani-mate/editor build:fixtures",
+    "test": "pnpm build && playwright test",
+    "test:update": "pnpm build && playwright test --update-snapshots",
     "typecheck": "tsc -p ."
   },
   "dependencies": {

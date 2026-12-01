@@ -23,6 +23,11 @@ impl Rect {
         self.max[1] - self.min[1]
     }
 
+    /// True when `p` is inside or on the border.
+    pub fn contains(&self, p: [f32; 2]) -> bool {
+        (self.min[0]..=self.max[0]).contains(&p[0]) && (self.min[1]..=self.max[1]).contains(&p[1])
+    }
+
     /// True when the rectangle covers no area.
     pub fn is_empty(&self) -> bool {
         !(self.max[0] > self.min[0] && self.max[1] > self.min[1])

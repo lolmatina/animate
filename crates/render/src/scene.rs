@@ -1,9 +1,8 @@
 //! Walks an instance in paint order and issues draw calls.
 
-use std::rc::Rc;
-
 use animate_core::{
-    Artboard, Color, Instance, Mat2D, NodeId, NodeProp, Paint, PaintKind, StrokeCap, StrokeJoin,
+    Artboard, Color, Instance, Mat2D, NodeId, NodeProp, Paint, PaintKind, Shape, StrokeCap,
+    StrokeJoin,
 };
 use animate_geometry::{PathData, Rect, build_path};
 
@@ -11,8 +10,14 @@ use crate::{PathId, Renderer};
 
 /// The per-renderer resources of one artboard: its paths, created once and
 /// shared by every instance of that artboard drawn with this renderer.
+///
+/// The scene does not keep the template: drawing reads it from the instance,
+/// which must have the layout the scene was built for (same nodes, parents,
+/// paint ranges and clips, same artboard size). Base values may differ, so an
+/// editor can patch the template in place without rebuilding the scene.
 pub struct Scene {
-    artboard: Rc<Artboard>,
+    /// Node count of the template the scene was built for.
+    nodes: usize,
     paths: Vec<Option<PathId>>,
     /// Local path bounds, without stroke width.
     bounds: Vec<Option<Rect>>,
@@ -44,7 +49,7 @@ enum OpenKind {
 }
 
 impl Scene {
-    pub fn new(renderer: &mut impl Renderer, artboard: Rc<Artboard>) -> Self {
+    pub fn new(renderer: &mut impl Renderer, artboard: &Artboard) -> Self {
         let nodes = &artboard.nodes;
         let n = nodes.len();
         let mut paths = Vec::with_capacity(n);
@@ -76,17 +81,31 @@ impl Scene {
         )));
 
         Self {
+            nodes: n,
             paths,
             bounds,
             subtree_paints,
             background,
             stack: Vec::with_capacity(n),
-            artboard,
         }
     }
 
-    pub fn artboard(&self) -> &Rc<Artboard> {
-        &self.artboard
+    /// Rebuilds one node's path after its geometry changed (same node, same
+    /// layout otherwise).
+    pub fn replace_path(&mut self, renderer: &mut impl Renderer, node: NodeId, shape: &Shape) {
+        let i = node.index();
+        if let Some(old) = self.paths[i].take() {
+            renderer.delete_path(old);
+        }
+        let path = build_path(shape).filter(|p| !p.is_empty());
+        self.bounds[i] = path.as_ref().and_then(PathData::bounds);
+        self.paths[i] = path.map(|p| renderer.create_path(&p));
+    }
+
+    /// The local bounds of a node's path (control points, no stroke), if it
+    /// has one.
+    pub fn path_bounds(&self, node: NodeId) -> Option<Rect> {
+        self.bounds.get(node.index()).copied().flatten()
     }
 
     /// Releases the renderer resources.
@@ -116,18 +135,38 @@ impl Scene {
         width: u32,
         height: u32,
     ) {
-        debug_assert!(Rc::ptr_eq(instance.artboard(), &self.artboard));
-        let artboard = Rc::clone(&self.artboard);
-        let nodes = &artboard.nodes;
-        let surface = Rect::new(0.0, 0.0, width as f32, height as f32);
-
         renderer.begin_frame(width, height);
+        self.draw_into(
+            renderer,
+            instance,
+            view,
+            Rect::new(0.0, 0.0, width as f32, height as f32),
+        );
+        renderer.end_frame();
+    }
+
+    /// Like [`Scene::draw`], inside a frame the caller began (to draw several
+    /// artboards and more on one surface). `surface` is the frame's bounds.
+    pub fn draw_into(
+        &mut self,
+        renderer: &mut impl Renderer,
+        instance: &Instance,
+        view: &Mat2D,
+        surface: Rect,
+    ) {
+        let artboard = instance.artboard().clone();
+        debug_assert_eq!(
+            artboard.nodes.len(),
+            self.nodes,
+            "scene built for another layout"
+        );
+        let nodes = &artboard.nodes;
+
         let artboard_clip = Rect::new(0.0, 0.0, artboard.width, artboard.height)
             .transform(view)
             .round_out()
             .intersect(&surface);
         if artboard_clip.is_empty() {
-            renderer.end_frame();
             return;
         }
         renderer.push_clip(self.background, view);
@@ -224,7 +263,6 @@ impl Scene {
         }
         self.close(renderer, u32::MAX);
         renderer.pop_clip();
-        renderer.end_frame();
     }
 
     /// Closes every open range that ends at or before node `i`.
@@ -255,8 +293,9 @@ impl Scene {
             let Some(local) = self.bounds[j] else {
                 continue;
             };
-            let range = self.artboard.nodes.paints[j];
-            if range.fills + range.strokes == 0 || self.artboard.nodes.clip[j] {
+            let nodes = &instance.artboard().nodes;
+            let range = nodes.paints[j];
+            if range.fills + range.strokes == 0 || nodes.clip[j] {
                 continue;
             }
             let outset = instance.paints()[range.strokes()]

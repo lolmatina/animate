@@ -27,16 +27,32 @@ pub struct Selection {
     pub nodes: Vec<NodeKey>,
     /// Selected keyframes (timeline).
     pub keys: Vec<KeyId>,
+    /// An artboard selected as a whole (its frame or its layers-panel row),
+    /// when no node is.
+    pub artboard: Option<ArtboardKey>,
 }
 
 impl Selection {
     pub fn is_empty(&self) -> bool {
-        self.nodes.is_empty() && self.keys.is_empty()
+        self.nodes.is_empty() && self.keys.is_empty() && self.artboard.is_none()
+    }
+
+    pub fn nodes(nodes: Vec<NodeKey>) -> Self {
+        Self {
+            nodes,
+            ..Self::default()
+        }
     }
 
     /// Drops whatever is no longer in the document.
     fn sanitize(&mut self, doc: &Document) {
         self.nodes.retain(|&n| doc.is_live_node(n));
+        if !self.nodes.is_empty() {
+            self.artboard = None;
+        }
+        self.artboard = self
+            .artboard
+            .filter(|&a| doc.artboard(a).is_some_and(|a| a.attached));
         let mut seen = HashSet::new();
         self.nodes.retain(|&n| seen.insert(n));
         if !self.keys.is_empty() {
@@ -190,6 +206,11 @@ impl Editor {
 
     pub fn doc(&self) -> &Document {
         &self.doc
+    }
+
+    /// File-level editor data (view, active artboard). Not undoable.
+    pub fn meta_mut(&mut self) -> &mut FileMeta {
+        &mut self.doc.meta
     }
 
     pub fn selection(&self) -> &Selection {

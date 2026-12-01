@@ -1,5 +1,3 @@
-use std::rc::Rc;
-
 use animate_core::{
     Alignment, Document, Fit, Instance, Mat2D, PlaybackEvent, fit_transform, load_json,
 };
@@ -142,8 +140,8 @@ impl Engine {
             other => return Err(JsError::new(&format!("unknown renderer {other:?}"))),
         };
         let scene = match &mut backend {
-            Backend::Canvas2d(r) => Scene::new(r, Rc::clone(&artboard)),
-            Backend::WebGl2(r) => Scene::new(r.as_mut(), Rc::clone(&artboard)),
+            Backend::Canvas2d(r) => Scene::new(r, &artboard),
+            Backend::WebGl2(r) => Scene::new(r.as_mut(), &artboard),
         };
         let slot = Slot {
             backend,

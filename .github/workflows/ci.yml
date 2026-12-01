@@ -28,7 +28,7 @@ jobs:
       - run: cargo test --workspace
 
   web:
-    name: Web (wasm build, size budget, typecheck, build)
+    name: Web (wasm builds, size budget, typecheck, FSD lint, unit tests, builds)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -44,17 +44,27 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm build:wasm
+      - run: pnpm build:editor-wasm
+      # Fails above the runtime budget; reports the editor wasm.
       - run: pnpm size
       - run: pnpm typecheck
+      - run: pnpm --filter @ani-mate/editor lint:fsd
+      - run: pnpm --filter @ani-mate/editor test
       - run: pnpm --filter @ani-mate/playground build
+      - run: pnpm --filter @ani-mate/editor build
       - uses: actions/upload-artifact@v4
         with:
           name: runtime-wasm
           path: packages/runtime/wasm
           retention-days: 3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: editor-wasm
+          path: apps/editor/wasm
+          retention-days: 3
 
   browser:
-    name: Browser (pixel snapshots, stress test)
+    name: Browser (pixel snapshots, stress test, editor smoke test)
     needs: web
     runs-on: ubuntu-latest
     # The same image produced the Linux baselines, so the renderer matches.
@@ -74,6 +84,10 @@ jobs:
         with:
           name: runtime-wasm
           path: packages/runtime/wasm
+      - uses: actions/download-artifact@v4
+        with:
+          name: editor-wasm
+          path: apps/editor/wasm
       - id: build
         run: pnpm --filter @ani-mate/browser-tests build
       - name: Pixel snapshots (both backends)
@@ -81,6 +95,9 @@ jobs:
       - name: Stress test (50 instances; fails above 8 ms median or p95)
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: pnpm --filter @ani-mate/browser-tests exec playwright test --project=stress --no-deps
+      - name: Editor smoke test
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: pnpm --filter @ani-mate/browser-tests exec playwright test --project=editor
       - uses: actions/upload-artifact@v4
         if: ${{ failure() }}
         with:

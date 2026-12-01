@@ -78,6 +78,25 @@ impl Mat2D {
         )
     }
 
+    /// The inverse transform, or `None` when the matrix collapses the plane
+    /// (or is not finite).
+    pub fn invert(self) -> Option<Self> {
+        let det = self.a * self.d - self.b * self.c;
+        if det == 0.0 || !det.is_finite() {
+            return None;
+        }
+        let inv = 1.0 / det;
+        let (a, b, c, d) = (self.d * inv, -self.b * inv, -self.c * inv, self.a * inv);
+        Some(Self {
+            a,
+            b,
+            c,
+            d,
+            e: -(a * self.e + c * self.f),
+            f: -(b * self.e + d * self.f),
+        })
+    }
+
     /// Column-major 3x3 matrix, ready for a GLSL `mat3` uniform.
     pub fn to_mat3(self) -> [f32; 9] {
         [
@@ -155,6 +174,17 @@ mod tests {
         }
         // The origin point lands on (x, y).
         assert!(close(m.transform_point(ox, oy), (x, y)));
+    }
+
+    #[test]
+    fn invert_undoes_the_transform() {
+        let m = Mat2D::compose(10.0, -4.0, 0.6, 2.0, -0.5, 3.0, 7.0);
+        let inv = m.invert().unwrap();
+        for (px, py) in [(0.0, 0.0), (1.0, 2.0), (-3.0, 5.0)] {
+            let (x, y) = m.transform_point(px, py);
+            assert!(close(inv.transform_point(x, y), (px, py)));
+        }
+        assert_eq!(Mat2D::scale(0.0, 1.0).invert(), None);
     }
 
     #[test]

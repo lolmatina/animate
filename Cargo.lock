@@ -15,7 +15,10 @@ version = "0.0.0"
 dependencies = [
  "animate-core",
  "animate-format",
+ "animate-geometry",
  "proptest",
+ "serde",
+ "serde_json",
  "slotmap",
 ]
 
@@ -23,7 +26,12 @@ dependencies = [
 name = "animate-editor-wasm"
 version = "0.0.0"
 dependencies = [
+ "animate-core",
+ "animate-editor",
+ "animate-render",
+ "glow",
  "wasm-bindgen",
+ "web-sys",
 ]
 
 [[package]]

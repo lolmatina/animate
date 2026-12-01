@@ -364,13 +364,15 @@ pnpm install
 |---|---|
 | `pnpm dev` | Debug WASM build, then the playground at http://localhost:5173 (animated rectangle prototype) |
 | `pnpm build:wasm` | Release WASM build into `packages/runtime/wasm` |
-| `pnpm size` | Checks the runtime against the 200 KB gzip budget (run after `build:wasm`) |
+| `pnpm dev:editor` | Debug editor WASM build, then the editor at http://localhost:5173 (`?fixture=<name>` opens a file from `fixtures/`) |
+| `pnpm build:editor-wasm` | Release editor WASM build into `apps/editor/wasm` |
+| `pnpm size` | Checks the runtime against the 200 KB gzip budget and reports the editor WASM size (run after the WASM builds) |
 | `pnpm typecheck` | TypeScript checks for all packages |
 | `pnpm build` | Release WASM + build every package and app |
 | `cargo test --workspace` | Rust unit tests |
 | `cargo clippy --workspace --all-targets` | Rust lints (CI also lints the wasm crates with `--target wasm32-unknown-unknown`) |
 
-Rust crates are named `animate-*` (for example `animate-core`), because a crate named `core` would clash with Rust's built-in `core` library. The playground lives in `apps/playground`.
+Rust crates are named `animate-*` (for example `animate-core`), because a crate named `core` would clash with Rust's built-in `core` library. The playground lives in `apps/playground`, the editor in `apps/editor`.
 
 ---
 

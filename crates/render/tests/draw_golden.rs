@@ -183,7 +183,7 @@ fn record(json: &str) -> String {
     let mut recorder = Recorder::default();
     for artboard in &doc.artboards {
         writeln!(recorder.out, "artboard {}", artboard.id).unwrap();
-        let mut scene = Scene::new(&mut recorder, Rc::clone(artboard));
+        let mut scene = Scene::new(&mut recorder, artboard);
         let mut instance = Instance::new(Rc::clone(artboard));
         let (w, h) = (artboard.width as u32, artboard.height as u32);
         let view = Mat2D::IDENTITY;

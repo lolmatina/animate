@@ -16,12 +16,16 @@
 mod changes;
 pub mod commands;
 mod editor;
+pub mod geom;
 pub mod io;
+pub mod json;
 pub mod model;
 pub mod ops;
 mod projection;
+pub mod workspace;
 
 pub use changes::ChangeSet;
 pub use editor::{EditError, Editor, HISTORY_LIMIT, Selection, Tx};
 pub use model::*;
 pub use projection::{Projection, Update};
+pub use workspace::{Camera, CursorHint, OverlayItem, Pointer, Tool, Workspace};

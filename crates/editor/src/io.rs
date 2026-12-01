@@ -12,6 +12,9 @@ use animate_format::{
 
 use crate::model::*;
 
+/// Space between artboards laid out automatically, in canvas units.
+pub const ARTBOARD_GAP: f32 = 80.0;
+
 /// What a file is written for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -116,6 +119,16 @@ pub fn from_file(file: &f::File) -> Document {
                 attached: true,
             });
             doc.artboards[artboard].animations.push(key);
+        }
+    }
+
+    // Runtime files have no canvas positions: lay the artboards out in a row.
+    if file.artboards.iter().all(|a| a.editor.is_none()) {
+        let mut x = 0.0;
+        for &key in &doc.artboard_order {
+            let data = &mut doc.artboards[key].data;
+            data.position = [x, 0.0];
+            x += data.width + ARTBOARD_GAP;
         }
     }
 
@@ -228,6 +241,18 @@ fn paint(def: &f::Paint, is_stroke: bool) -> Paint {
 
 fn color(hex: &str) -> Rgba8 {
     Rgba8::from_hex(hex).expect("validated color")
+}
+
+/// A paint from its file form, for edits from outside (the loader has not
+/// checked it). Value rules are checked by the commands.
+pub(crate) fn paint_from_format(def: &f::Paint, is_stroke: bool) -> Result<Paint, String> {
+    let colors = def.color.iter().chain(def.stops.iter().map(|s| &s.color));
+    for c in colors {
+        if Rgba8::from_hex(c).is_none() {
+            return Err(format!("invalid color {c:?}"));
+        }
+    }
+    Ok(paint(def, is_stroke))
 }
 
 /// Builds the file for every attached artboard.
@@ -407,7 +432,7 @@ fn node_to_format(data: &NodeData, parent: Option<String>, mode: Mode) -> f::Nod
     }
 }
 
-fn paint_to_format(paint: &Paint) -> f::Paint {
+pub(crate) fn paint_to_format(paint: &Paint) -> f::Paint {
     let stops = |stops: &[Stop]| {
         stops
             .iter()

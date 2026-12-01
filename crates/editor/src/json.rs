@@ -1,0 +1,655 @@
+//! The JSON boundary between the editor and its host UI
+//! (`docs/design/phase-2-editor.md` §3, "Milestone 3 status").
+//!
+//! Panels send commands as one JSON array per call; each array is one
+//! transaction (one undo step). Queries return JSON for what a panel shows.
+//! Document keys cross the boundary as opaque decimal strings
+//! (`slotmap::KeyData::as_ffi`), which survive ID edits, undo and deletes.
+
+use animate_format as f;
+use serde::{Deserialize, Deserializer, Serialize};
+use slotmap::{Key, KeyData};
+
+use crate::{
+    ChangeSet, EditError, Selection, Tx, Workspace,
+    editor::invalid,
+    io::{self, ARTBOARD_GAP},
+    model::*,
+    workspace::Tool,
+};
+
+type Result<T, E = EditError> = std::result::Result<T, E>;
+
+/// A key as the host sees it.
+pub fn key_string(key: impl Key) -> String {
+    key.data().as_ffi().to_string()
+}
+
+fn parse_key<K: Key + From<KeyData>>(s: &str) -> Result<K> {
+    match s.parse::<u64>() {
+        Ok(v) => Ok(K::from(KeyData::from_ffi(v))),
+        Err(_) => invalid(format!("invalid key {s:?}")),
+    }
+}
+
+/// Missing: `None` (unchanged); `null`: `Some(None)` (cleared).
+fn nullable<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+    d: D,
+) -> Result<Option<Option<T>>, D::Error> {
+    Option::<T>::deserialize(d).map(Some)
+}
+
+/// One edit from a panel.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum Command {
+    SetNode {
+        node: String,
+        patch: NodePatch,
+    },
+    DeleteNodes {
+        nodes: Vec<String>,
+    },
+    /// Moves a node to `index` among `parent`'s children (`null`: the
+    /// artboard's root nodes), in the same artboard.
+    MoveNode {
+        node: String,
+        #[serde(default)]
+        parent: Option<String>,
+        index: usize,
+    },
+    SetArtboard {
+        artboard: String,
+        patch: ArtboardPatch,
+    },
+    /// Adds an artboard (defaults: 400 x 300, white, right of the others)
+    /// and selects it.
+    AddArtboard {
+        #[serde(default)]
+        patch: ArtboardPatch,
+    },
+    DeleteArtboard {
+        artboard: String,
+    },
+    /// Replaces the selection: nodes, or an artboard as a whole.
+    Select {
+        #[serde(default)]
+        nodes: Vec<String>,
+        #[serde(default)]
+        artboard: Option<String>,
+    },
+}
+
+impl Command {
+    fn label(&self) -> &'static str {
+        match self {
+            Self::SetNode { .. } => "Edit",
+            Self::DeleteNodes { .. } => "Delete",
+            Self::MoveNode { .. } => "Move layer",
+            Self::SetArtboard { .. } => "Edit artboard",
+            Self::AddArtboard { .. } => "Add artboard",
+            Self::DeleteArtboard { .. } => "Delete artboard",
+            Self::Select { .. } => "Select",
+        }
+    }
+}
+
+/// Node fields to change; missing fields stay. Paints are in the file's
+/// paint form.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct NodePatch {
+    /// `null` or `""` clears the name.
+    #[serde(default, deserialize_with = "nullable")]
+    pub name: Option<Option<String>>,
+    pub x: Option<f32>,
+    pub y: Option<f32>,
+    pub rotation: Option<f32>,
+    pub scale_x: Option<f32>,
+    pub scale_y: Option<f32>,
+    pub origin_x: Option<f32>,
+    pub origin_y: Option<f32>,
+    pub opacity: Option<f32>,
+    /// Rects and ellipses.
+    pub w: Option<f32>,
+    pub h: Option<f32>,
+    /// Rects.
+    pub r: Option<f32>,
+    pub fills: Option<Vec<f::Paint>>,
+    pub strokes: Option<Vec<f::Paint>>,
+    pub hidden: Option<bool>,
+    pub locked: Option<bool>,
+    pub expanded: Option<bool>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ArtboardPatch {
+    pub name: Option<String>,
+    pub width: Option<f32>,
+    pub height: Option<f32>,
+    /// `null` makes the artboard transparent.
+    #[serde(default, deserialize_with = "nullable")]
+    pub background: Option<Option<String>>,
+    pub x: Option<f32>,
+    pub y: Option<f32>,
+}
+
+/// Parses a command array.
+pub fn parse_commands(json: &str) -> Result<Vec<Command>> {
+    serde_json::from_str(json).or_else(|e| invalid(format!("bad commands: {e}")))
+}
+
+fn patched_node(data: &NodeData, patch: &NodePatch) -> Result<NodeData> {
+    let mut out = data.clone();
+    if let Some(name) = &patch.name {
+        out.name = name.clone().filter(|n| !n.is_empty());
+    }
+    let t = &mut out.transform;
+    for (field, value) in [
+        (&mut t.x, patch.x),
+        (&mut t.y, patch.y),
+        (&mut t.rotation, patch.rotation),
+        (&mut t.scale_x, patch.scale_x),
+        (&mut t.scale_y, patch.scale_y),
+        (&mut t.origin_x, patch.origin_x),
+        (&mut t.origin_y, patch.origin_y),
+        (&mut out.opacity, patch.opacity),
+    ] {
+        if let Some(v) = value {
+            *field = v;
+        }
+    }
+    match &mut out.geometry {
+        Geometry::Rect { w, h, r } => {
+            *w = patch.w.unwrap_or(*w);
+            *h = patch.h.unwrap_or(*h);
+            *r = patch.r.unwrap_or(*r);
+        }
+        Geometry::Ellipse { w, h } => {
+            *w = patch.w.unwrap_or(*w);
+            *h = patch.h.unwrap_or(*h);
+            if patch.r.is_some() {
+                return invalid("only rects have a corner radius");
+            }
+        }
+        Geometry::Group | Geometry::Path { .. } => {
+            if patch.w.is_some() || patch.h.is_some() || patch.r.is_some() {
+                return invalid("only rects and ellipses have w, h and r");
+            }
+        }
+    }
+    let paints = |list: &[f::Paint], stroke: bool| {
+        list.iter()
+            .map(|p| io::paint_from_format(p, stroke))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(EditError::Invalid)
+    };
+    if let Some(fills) = &patch.fills {
+        out.fills = paints(fills, false)?;
+    }
+    if let Some(strokes) = &patch.strokes {
+        out.strokes = paints(strokes, true)?;
+    }
+    out.hidden = patch.hidden.unwrap_or(out.hidden);
+    out.locked = patch.locked.unwrap_or(out.locked);
+    out.expanded = patch.expanded.unwrap_or(out.expanded);
+    Ok(out)
+}
+
+fn patched_artboard(data: &ArtboardData, patch: &ArtboardPatch) -> Result<ArtboardData> {
+    let mut out = data.clone();
+    if let Some(name) = &patch.name {
+        out.name.clone_from(name);
+    }
+    out.width = patch.width.unwrap_or(out.width);
+    out.height = patch.height.unwrap_or(out.height);
+    if let Some(background) = &patch.background {
+        out.background = match background {
+            None => None,
+            Some(hex) => match Rgba8::from_hex(hex) {
+                Some(c) => Some(c),
+                None => return invalid(format!("invalid color {hex:?}")),
+            },
+        };
+    }
+    out.position[0] = patch.x.unwrap_or(out.position[0]);
+    out.position[1] = patch.y.unwrap_or(out.position[1]);
+    Ok(out)
+}
+
+/// Runs one command inside a transaction.
+pub fn run(tx: &mut Tx, command: &Command) -> Result<()> {
+    match command {
+        Command::SetNode { node, patch } => {
+            let key: NodeKey = parse_key(node)?;
+            let Some(current) = tx.doc().node(key).filter(|_| tx.doc().is_live_node(key)) else {
+                return invalid("no such node");
+            };
+            let data = patched_node(&current.data, patch)?;
+            tx.set_node(key, data)
+        }
+        Command::DeleteNodes { nodes } => {
+            let keys = nodes
+                .iter()
+                .map(|n| parse_key(n))
+                .collect::<Result<Vec<NodeKey>>>()?;
+            tx.delete_nodes(&keys)?;
+            tx.selection.nodes.retain(|n| !keys.contains(n));
+            Ok(())
+        }
+        Command::MoveNode {
+            node,
+            parent,
+            index,
+        } => {
+            let parent = parent.as_deref().map(parse_key).transpose()?;
+            tx.move_node(parse_key(node)?, parent, *index)
+        }
+        Command::SetArtboard { artboard, patch } => {
+            let key: ArtboardKey = parse_key(artboard)?;
+            let Some(current) = tx.doc().artboard(key).filter(|a| a.attached) else {
+                return invalid("no such artboard");
+            };
+            let data = patched_artboard(&current.data, patch)?;
+            tx.set_artboard(key, data)
+        }
+        Command::AddArtboard { patch } => {
+            let doc = tx.doc();
+            let x = doc
+                .artboards()
+                .map(|(_, a)| a.data.position[0] + a.data.width + ARTBOARD_GAP)
+                .fold(0.0, f32::max);
+            let y = doc
+                .artboards()
+                .next()
+                .map_or(0.0, |(_, a)| a.data.position[1]);
+            let n = doc.artboards().count() + 1;
+            let defaults = ArtboardData {
+                id: String::new(),
+                name: format!("Artboard {n}"),
+                width: 400.0,
+                height: 300.0,
+                background: Some(Rgba8([0xFF, 0xFF, 0xFF, 0xFF])),
+                position: [x, y],
+                guides: Vec::new(),
+            };
+            let data = patched_artboard(&defaults, patch)?;
+            let key = tx.add_artboard(data)?;
+            tx.selection = Selection {
+                artboard: Some(key),
+                ..Selection::default()
+            };
+            Ok(())
+        }
+        Command::DeleteArtboard { artboard } => tx.delete_artboard(parse_key(artboard)?),
+        Command::Select { nodes, artboard } => {
+            tx.selection = Selection {
+                nodes: nodes.iter().map(|n| parse_key(n)).collect::<Result<_>>()?,
+                artboard: artboard.as_deref().map(parse_key).transpose()?,
+                keys: Vec::new(),
+            };
+            Ok(())
+        }
+    }
+}
+
+// ---- Queries ----
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ArtboardInfo {
+    key: String,
+    id: String,
+    name: String,
+    width: f32,
+    height: f32,
+    background: Option<String>,
+    x: f32,
+    y: f32,
+    /// The artboard the timeline and new shapes use.
+    active: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Layer {
+    key: String,
+    id: String,
+    name: Option<String>,
+    #[serde(rename = "type")]
+    kind: &'static str,
+    hidden: bool,
+    locked: bool,
+    expanded: bool,
+    clip: bool,
+    children: Vec<Layer>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct NodeInfo {
+    key: String,
+    artboard: String,
+    parent: Option<String>,
+    id: String,
+    name: Option<String>,
+    #[serde(rename = "type")]
+    kind: &'static str,
+    x: f32,
+    y: f32,
+    rotation: f32,
+    scale_x: f32,
+    scale_y: f32,
+    origin_x: f32,
+    origin_y: f32,
+    opacity: f32,
+    w: Option<f32>,
+    h: Option<f32>,
+    r: Option<f32>,
+    fills: Vec<f::Paint>,
+    /// With every stroke setting written out.
+    strokes: Vec<f::Paint>,
+    hidden: bool,
+    locked: bool,
+    expanded: bool,
+    clip: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SelectionInfo {
+    nodes: Vec<String>,
+    artboard: Option<String>,
+    active_artboard: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct HistoryInfo {
+    can_undo: bool,
+    can_redo: bool,
+    undo_label: Option<String>,
+    redo_label: Option<String>,
+    dirty: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ViewInfo {
+    x: f32,
+    y: f32,
+    zoom: f32,
+    tool: &'static str,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ArtboardLabel {
+    key: String,
+    name: String,
+    /// Screen rectangle (CSS px).
+    x: f32,
+    y: f32,
+    width: f32,
+    height: f32,
+    selected: bool,
+}
+
+/// What changed since the host last asked (design doc §3).
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ChangesInfo {
+    /// Artboards added, removed or reordered.
+    artboard_list: bool,
+    /// Artboards whose own data changed.
+    artboards: Vec<String>,
+    /// Artboards whose node tree changed.
+    structure: Vec<String>,
+    /// Nodes whose data changed.
+    nodes: Vec<String>,
+    animations: Vec<String>,
+    selection: bool,
+    /// Undo/redo availability, labels or dirty state.
+    history: bool,
+    document: bool,
+    /// Camera or tool.
+    view: bool,
+    /// A refused edit's message, once.
+    status: Option<String>,
+}
+
+fn kind(g: &Geometry) -> &'static str {
+    match g {
+        Geometry::Group => "group",
+        Geometry::Rect { .. } => "rect",
+        Geometry::Ellipse { .. } => "ellipse",
+        Geometry::Path { .. } => "path",
+    }
+}
+
+fn to_json<T: Serialize>(value: &T) -> String {
+    serde_json::to_string(value).expect("plain data serializes")
+}
+
+impl Workspace {
+    /// Runs a JSON command array as one undo step. On error nothing
+    /// changes, and the message is also left in the status.
+    pub fn apply_json(&mut self, commands: &str, label: Option<&str>) -> Result<()> {
+        let result = self.apply_commands(commands, label);
+        self.report(result.clone());
+        self.collect();
+        result
+    }
+
+    fn apply_commands(&mut self, commands: &str, label: Option<&str>) -> Result<()> {
+        let commands = parse_commands(commands)?;
+        let Some(first) = commands.first() else {
+            return Ok(());
+        };
+        let label = label.unwrap_or(first.label()).to_owned();
+        self.apply(&label, |tx| commands.iter().try_for_each(|c| run(tx, c)))
+    }
+
+    /// Replaces the panel gesture's edit with a JSON command array.
+    pub fn update_gesture_json(&mut self, commands: &str) -> Result<()> {
+        let result = parse_commands(commands).and_then(|commands| {
+            self.update_gesture(|tx| commands.iter().try_for_each(|c| run(tx, c)))
+                .map(drop)
+        });
+        self.report(result.clone());
+        self.collect();
+        result
+    }
+
+    /// Every artboard, in file order.
+    pub fn artboards_json(&self) -> String {
+        let doc = self.editor.doc();
+        let active = doc.meta.active_artboard;
+        let list: Vec<ArtboardInfo> = doc
+            .artboards()
+            .map(|(k, a)| ArtboardInfo {
+                key: key_string(k),
+                id: a.data.id.clone(),
+                name: a.data.name.clone(),
+                width: a.data.width,
+                height: a.data.height,
+                background: a.data.background.map(Rgba8::to_hex),
+                x: a.data.position[0],
+                y: a.data.position[1],
+                active: active == Some(k),
+            })
+            .collect();
+        to_json(&list)
+    }
+
+    /// An artboard's node tree, top-level nodes first, in paint order
+    /// (bottom first). `null` for an unknown artboard.
+    pub fn layers_json(&self, artboard: &str) -> String {
+        let doc = self.editor.doc();
+        let Ok(key) = parse_key::<ArtboardKey>(artboard) else {
+            return "null".into();
+        };
+        let Some(a) = doc.artboard(key).filter(|a| a.attached) else {
+            return "null".into();
+        };
+        fn layer(doc: &Document, key: NodeKey) -> Layer {
+            let node = doc.node(key).expect("attached");
+            Layer {
+                key: key_string(key),
+                id: node.data.id.clone(),
+                name: node.data.name.clone(),
+                kind: kind(&node.data.geometry),
+                hidden: node.data.hidden,
+                locked: node.data.locked,
+                expanded: node.data.expanded,
+                clip: node.data.clip,
+                children: node.children.iter().map(|&c| layer(doc, c)).collect(),
+            }
+        }
+        let layers: Vec<Layer> = a.children.iter().map(|&c| layer(doc, c)).collect();
+        to_json(&layers)
+    }
+
+    /// A node's values, as the inspector shows them. `null` for an unknown
+    /// node.
+    pub fn node_json(&self, node: &str) -> String {
+        let doc = self.editor.doc();
+        let Ok(key) = parse_key::<NodeKey>(node) else {
+            return "null".into();
+        };
+        if !doc.is_live_node(key) {
+            return "null".into();
+        }
+        let node = doc.node(key).expect("live");
+        let d = &node.data;
+        let (w, h, r) = match d.geometry {
+            Geometry::Rect { w, h, r } => (Some(w), Some(h), Some(r)),
+            Geometry::Ellipse { w, h } => (Some(w), Some(h), None),
+            _ => (None, None, None),
+        };
+        let t = &d.transform;
+        let info = NodeInfo {
+            key: key_string(key),
+            artboard: key_string(node.artboard),
+            parent: node.parent.map(key_string),
+            id: d.id.clone(),
+            name: d.name.clone(),
+            kind: kind(&d.geometry),
+            x: t.x,
+            y: t.y,
+            rotation: t.rotation,
+            scale_x: t.scale_x,
+            scale_y: t.scale_y,
+            origin_x: t.origin_x,
+            origin_y: t.origin_y,
+            opacity: d.opacity,
+            w,
+            h,
+            r,
+            fills: d.fills.iter().map(io::paint_to_format).collect(),
+            strokes: d
+                .strokes
+                .iter()
+                .map(|p| {
+                    let mut out = io::paint_to_format(p);
+                    let s = p.stroke.expect("strokes have settings");
+                    out.width = Some(s.width);
+                    out.cap = Some(s.cap);
+                    out.join = Some(s.join);
+                    out.miter_limit = Some(s.miter_limit);
+                    out
+                })
+                .collect(),
+            hidden: d.hidden,
+            locked: d.locked,
+            expanded: d.expanded,
+            clip: d.clip,
+        };
+        to_json(&info)
+    }
+
+    pub fn selection_json(&self) -> String {
+        let selection = self.editor.selection();
+        to_json(&SelectionInfo {
+            nodes: selection.nodes.iter().copied().map(key_string).collect(),
+            artboard: selection.artboard.map(key_string),
+            active_artboard: self.editor.doc().meta.active_artboard.map(key_string),
+        })
+    }
+
+    pub fn history_json(&self) -> String {
+        let e = &self.editor;
+        to_json(&HistoryInfo {
+            can_undo: e.can_undo(),
+            can_redo: e.can_redo(),
+            undo_label: e.undo_label().map(str::to_owned),
+            redo_label: e.redo_label().map(str::to_owned),
+            dirty: e.is_dirty(),
+        })
+    }
+
+    pub fn view_json(&self) -> String {
+        to_json(&ViewInfo {
+            x: self.camera.x,
+            y: self.camera.y,
+            zoom: self.camera.zoom,
+            tool: match self.tool {
+                Tool::Select => "select",
+                Tool::Hand => "hand",
+            },
+        })
+    }
+
+    /// Artboards' screen rectangles and names, for the labels above them.
+    pub fn artboard_labels_json(&self) -> String {
+        let doc = self.editor.doc();
+        let selected = self.editor.selection().artboard;
+        let labels: Vec<ArtboardLabel> = self
+            .artboard_screen_rects()
+            .into_iter()
+            .map(|(k, r)| ArtboardLabel {
+                key: key_string(k),
+                name: doc
+                    .artboard(k)
+                    .map(|a| a.data.name.clone())
+                    .unwrap_or_default(),
+                x: r.min[0],
+                y: r.min[1],
+                width: r.width(),
+                height: r.height(),
+                selected: selected == Some(k),
+            })
+            .collect();
+        to_json(&labels)
+    }
+
+    /// Everything that changed since the last call, as JSON.
+    pub fn take_changes_json(&mut self) -> String {
+        let (changes, view) = self.take_changes();
+        let status = self.take_status();
+        let ChangeSet {
+            artboard_list,
+            artboards,
+            structure,
+            nodes,
+            animations,
+            selection,
+            history,
+            document,
+            ..
+        } = changes;
+        to_json(&ChangesInfo {
+            artboard_list,
+            artboards: artboards.into_iter().map(key_string).collect(),
+            structure: structure.into_iter().map(key_string).collect(),
+            nodes: nodes.into_iter().map(key_string).collect(),
+            animations: animations.into_iter().map(key_string).collect(),
+            selection,
+            history,
+            document,
+            view,
+            status,
+        })
+    }
+}

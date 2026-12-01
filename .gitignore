@@ -4,10 +4,12 @@
 # Node
 node_modules/
 dist/
+dist-fixtures/
 *.tsbuildinfo
 
 # Generated wasm-pack output
 packages/runtime/wasm/
+apps/editor/wasm/
 
 # OS / editor
 .DS_Store
