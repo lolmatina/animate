@@ -47,9 +47,14 @@ export default defineConfig({
     // Per-OS baselines: only rounding-level noise is tolerated.
     toHaveScreenshot: { threshold: 0.05, maxDiffPixels: 0, animations: "allow" },
   },
+  // `vite` directly (on PATH via `pnpm test` / `pnpm exec`), so Playwright
+  // owns the server process; behind a `pnpm exec` wrapper the server
+  // outlived Playwright on Linux. Always reuse a running server: CI runs the
+  // two projects as separate invocations against the same build, and Vite
+  // refuses a second preview server for the same project.
   webServer: {
-    command: `pnpm exec vite preview --port ${port} --strictPort`,
+    command: `vite preview --port ${port} --strictPort`,
     url: `http://localhost:${port}/snapshot.html`,
-    reuseExistingServer: !process.env.CI,
+    reuseExistingServer: true,
   },
 });
