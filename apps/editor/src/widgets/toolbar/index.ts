@@ -1,1 +1,1 @@
-export { Toolbar } from "./ui/toolbar";
+export { Toolbar, type ToolbarProject } from "./ui/toolbar";

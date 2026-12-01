@@ -52,7 +52,8 @@
           "id": "badge",
           "type": "group",
           "name": "Badge",
-          "transform": { "x": 590, "y": 430, "rotation": -8 }
+          "transform": { "x": 590, "y": 430, "rotation": -8 },
+          "editor": { "expanded": true }
         },
         {
           "id": "badge-bg",

@@ -47,11 +47,3 @@ export function matches(s: Shortcut, e: KeyboardEvent): boolean {
     !e.altKey
   );
 }
-
-/** Keys typed into a field belong to the field. */
-export function isTyping(target: EventTarget | null): boolean {
-  return (
-    target instanceof HTMLElement &&
-    (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))
-  );
-}

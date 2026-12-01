@@ -7,8 +7,15 @@ import type { ChangeSet } from "./contract";
  * - `node:<node>`: a node's values
  * - `selection`, `history`, `view`, `document`, `status`
  * - `labels`: artboard labels on the canvas (view or artboards)
+ * - `project`: anything saved in the project file (autosave)
  */
 export type Topic = string;
+
+/** A message for the status bar: a refused edit, or the result of an action. */
+export interface Status {
+  text: string;
+  error: boolean;
+}
 
 /** Maps change sets to topics, and topics to subscribers and versions. */
 export class ChangeStore {
@@ -16,8 +23,8 @@ export class ChangeStore {
   private listeners = new Map<Topic, Set<() => void>>();
   /** Bumped when everything is stale (a new document). */
   private epoch = 0;
-  /** The last refused edit's message. */
-  status: string | null = null;
+  /** The last message (refused edits are errors). */
+  status: Status | null = null;
 
   subscribe(topic: Topic, listener: () => void): () => void {
     let set = this.listeners.get(topic);
@@ -53,12 +60,30 @@ export class ChangeStore {
     }
     if (c.document) topics.add("document");
     if (c.status !== null) topics.add("status");
+    // The project file holds the document plus the camera, the expansion
+    // of layers and the active artboard.
+    if (
+      c.document ||
+      c.view ||
+      c.selection ||
+      c.artboardList ||
+      c.artboards.length > 0 ||
+      c.structure.length > 0
+    ) {
+      topics.add("project");
+    }
     return topics;
   }
 
   publish(c: ChangeSet) {
-    if (c.status !== null) this.status = c.status;
+    if (c.status !== null) this.status = { text: c.status, error: true };
     this.notify(ChangeStore.topics(c));
+  }
+
+  /** Shows a message in the status bar. */
+  setStatus(text: string, error = false) {
+    this.status = { text, error };
+    this.notify(new Set(["status"]));
   }
 
   /** Everything is stale. */

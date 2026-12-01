@@ -73,6 +73,9 @@ pub fn from_file(file: &f::File) -> Document {
                 children: Vec::new(),
                 attached: true,
             });
+            if node.editor.is_some_and(|e| e.expanded) {
+                doc.meta.expanded.insert(key);
+            }
             ids.insert(&node.id, key);
             match parent {
                 Some(p) => doc.nodes[p].children.push(key),
@@ -199,7 +202,6 @@ fn node_data(def: &f::Node) -> NodeData {
         strokes: def.strokes.iter().map(|p| paint(p, true)).collect(),
         hidden: editor.hidden,
         locked: editor.locked,
-        expanded: editor.expanded,
     }
 }
 
@@ -313,6 +315,7 @@ pub fn artboard_to_format(
             node_to_format(
                 &node.data,
                 node.parent.map(|p| doc.nodes[p].data.id.clone()),
+                doc.meta.expanded.contains(&k),
                 mode,
             )
         })
@@ -362,7 +365,7 @@ pub fn artboard_to_format(
     (file_artboard, order)
 }
 
-fn node_to_format(data: &NodeData, parent: Option<String>, mode: Mode) -> f::Node {
+fn node_to_format(data: &NodeData, parent: Option<String>, expanded: bool, mode: Mode) -> f::Node {
     let save = mode == Mode::Save;
     let (kind, w, h, r, contours, fill_rule) = match &data.geometry {
         Geometry::Group => (f::NodeType::Group, None, None, None, None, None),
@@ -409,7 +412,7 @@ fn node_to_format(data: &NodeData, parent: Option<String>, mode: Mode) -> f::Nod
     let editor = NodeEditor {
         hidden: data.hidden,
         locked: data.locked,
-        expanded: data.expanded,
+        expanded,
     };
     f::Node {
         id: data.id.clone(),

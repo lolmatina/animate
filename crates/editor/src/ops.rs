@@ -64,7 +64,7 @@ pub enum Op {
 /// How a node's data changed, from the projection's point of view.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum NodeChange {
-    /// Only editor data (name, locked, expanded).
+    /// Only editor data (name, locked).
     Editor,
     Values,
     Geometry,

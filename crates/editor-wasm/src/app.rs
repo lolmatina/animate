@@ -31,6 +31,13 @@ fn js_err(e: impl std::fmt::Display) -> JsError {
     JsError::new(&e.to_string())
 }
 
+/// Checks that a project or runtime file opens, without opening it. The
+/// error is the loader's message (for example a newer format version).
+#[wasm_bindgen]
+pub fn check_file(json: &str) -> Result<(), JsError> {
+    Editor::open(json).map(drop).map_err(js_err)
+}
+
 #[wasm_bindgen]
 impl EditorApp {
     /// Opens a project or runtime file on `canvas`. Fails when WebGL2 is not
@@ -64,6 +71,16 @@ impl EditorApp {
     /// The project file (with editor data); marks the document saved.
     pub fn save(&mut self) -> String {
         self.ws.editor.save()
+    }
+
+    /// The project file, without marking it saved (autosave).
+    pub fn project(&self) -> String {
+        self.ws.editor.project_json()
+    }
+
+    /// Expands or collapses a layer (editor state, not an undo step).
+    pub fn set_expanded(&mut self, node: &str, expanded: bool) {
+        self.ws.set_expanded_json(node, expanded);
     }
 
     /// The runtime file, checked with the runtime's loader.

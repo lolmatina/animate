@@ -119,7 +119,6 @@ pub struct NodePatch {
     pub strokes: Option<Vec<f::Paint>>,
     pub hidden: Option<bool>,
     pub locked: Option<bool>,
-    pub expanded: Option<bool>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -193,7 +192,6 @@ fn patched_node(data: &NodeData, patch: &NodePatch) -> Result<NodeData> {
     }
     out.hidden = patch.hidden.unwrap_or(out.hidden);
     out.locked = patch.locked.unwrap_or(out.locked);
-    out.expanded = patch.expanded.unwrap_or(out.expanded);
     Ok(out)
 }
 
@@ -352,7 +350,6 @@ struct NodeInfo {
     strokes: Vec<f::Paint>,
     hidden: bool,
     locked: bool,
-    expanded: bool,
     clip: bool,
 }
 
@@ -462,6 +459,14 @@ impl Workspace {
         result
     }
 
+    /// Expands or collapses a layer (not an undo step). Unknown keys are
+    /// ignored.
+    pub fn set_expanded_json(&mut self, node: &str, expanded: bool) {
+        if let Ok(key) = parse_key::<NodeKey>(node) {
+            self.editor.set_expanded(key, expanded);
+        }
+    }
+
     /// Every artboard, in file order.
     pub fn artboards_json(&self) -> String {
         let doc = self.editor.doc();
@@ -502,7 +507,7 @@ impl Workspace {
                 kind: kind(&node.data.geometry),
                 hidden: node.data.hidden,
                 locked: node.data.locked,
-                expanded: node.data.expanded,
+                expanded: doc.meta.expanded.contains(&key),
                 clip: node.data.clip,
                 children: node.children.iter().map(|&c| layer(doc, c)).collect(),
             }
@@ -563,7 +568,6 @@ impl Workspace {
                 .collect(),
             hidden: d.hidden,
             locked: d.locked,
-            expanded: d.expanded,
             clip: d.clip,
         };
         to_json(&info)
@@ -631,14 +635,17 @@ impl Workspace {
         let ChangeSet {
             artboard_list,
             artboards,
-            structure,
+            mut structure,
             nodes,
             animations,
+            expanded,
             selection,
             history,
             document,
             ..
         } = changes;
+        // For the host, expansion is a change of the layer tree.
+        structure.extend(expanded);
         to_json(&ChangesInfo {
             artboard_list,
             artboards: artboards.into_iter().map(key_string).collect(),

@@ -270,6 +270,27 @@ impl Editor {
             || self.saved != Some(self.undo.last().map_or(0, |t| t.serial))
     }
 
+    /// Writes the project file without marking it saved (autosave).
+    pub fn project_json(&self) -> String {
+        io::write(&self.doc, Mode::Save)
+    }
+
+    /// Expands or collapses a node in the layers panel. Editor state, not an
+    /// undo step; saved with the project.
+    pub fn set_expanded(&mut self, node: NodeKey, expanded: bool) {
+        let Some(artboard) = self.doc.node(node).map(|n| n.artboard) else {
+            return;
+        };
+        let changed = if expanded {
+            self.doc.meta.expanded.insert(node)
+        } else {
+            self.doc.meta.expanded.remove(&node)
+        };
+        if changed {
+            self.changes.expanded.insert(artboard);
+        }
+    }
+
     /// Writes the project file and marks the document saved.
     pub fn save(&mut self) -> String {
         self.saved = Some(self.undo.last().map_or(0, |t| t.serial));

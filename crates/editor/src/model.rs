@@ -64,12 +64,16 @@ impl fmt::Debug for Rgba8 {
     }
 }
 
-/// File-level data that is not part of any artboard. Not undoable.
+/// Editor state saved with the project but not part of the drawing. Not
+/// undoable.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct FileMeta {
     pub view: Option<View>,
     pub active_artboard: Option<ArtboardKey>,
     pub active_animation: Option<AnimationKey>,
+    /// Groups expanded in the layers panel (the file's node-level
+    /// `editor.expanded`).
+    pub expanded: std::collections::BTreeSet<NodeKey>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -123,8 +127,6 @@ pub struct NodeData {
     /// Not drawn in the editor and left out of export.
     pub hidden: bool,
     pub locked: bool,
-    /// Expanded in the layers panel.
-    pub expanded: bool,
 }
 
 impl NodeData {
@@ -141,7 +143,6 @@ impl NodeData {
             strokes: Vec::new(),
             hidden: false,
             locked: false,
-            expanded: false,
         }
     }
 

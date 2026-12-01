@@ -1,5 +1,24 @@
 export { Button, buttonVariants } from "./button";
 export { ColorField, type ColorFieldProps } from "./color-field";
+export {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "./dialog";
+export {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuShortcut,
+  DropdownMenuTrigger,
+} from "./dropdown-menu";
 export { Input } from "./input";
 export { Label } from "./label";
 export { NumberField, type NumberFieldProps } from "./number-field";

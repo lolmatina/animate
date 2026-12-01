@@ -2,7 +2,7 @@ import { createContext, useContext, useMemo, useSyncExternalStore, type ReactNod
 
 import type { EditorApp } from "../../../wasm/editor.js";
 import type { Engine } from "./engine";
-import type { Topic } from "./store";
+import type { Status, Topic } from "./store";
 
 const EngineContext = createContext<Engine | null>(null);
 
@@ -35,8 +35,8 @@ export function useQuery<T>(topic: Topic, key: string, read: (app: EditorApp) =>
   return useMemo(() => JSON.parse(read(engine.app)) as T, [engine, version, key]);
 }
 
-/** The last refused edit's message. */
-export function useStatus(): string | null {
+/** The status bar's message. */
+export function useStatus(): Status | null {
   const { store } = useEngine();
   useTopic("status");
   return store.status;

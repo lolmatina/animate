@@ -1,5 +1,5 @@
 import { ChevronRight, Eye, EyeOff, Frame, Lock, Plus, Trash2, Unlock } from "lucide-react";
-import { useState, type MouseEvent } from "react";
+import type { MouseEvent } from "react";
 
 import { useArtboards } from "@/entities/artboard";
 import { NodeIcon, nodeLabel, useLayers, useNode, useNodeEditor } from "@/entities/node";
@@ -126,9 +126,6 @@ function ArtboardTree({ artboard }: { artboard: ArtboardInfo }) {
   const tree = useLayers(artboard.key) ?? [];
   const { selected, artboard: selectedArtboard, select } = useSelect();
   const drag = useLayerDrag(artboard.key, tree);
-  // Expansion is view state here; it is saved with the project from
-  // milestone 4 (design doc, milestone 3 status).
-  const [collapsed, setCollapsed] = useState<Set<Key>>(new Set());
 
   const rows: { layer: Layer; depth: number }[] = [];
   const walk = (layers: Layer[], depth: number) => {
@@ -136,7 +133,7 @@ function ArtboardTree({ artboard }: { artboard: ArtboardInfo }) {
     for (let i = layers.length - 1; i >= 0; i--) {
       const layer = layers[i]!;
       rows.push({ layer, depth });
-      if (!collapsed.has(layer.key)) walk(layer.children, depth + 1);
+      if (layer.expanded) walk(layer.children, depth + 1);
     }
   };
   walk(tree, 1);
@@ -171,14 +168,9 @@ function ArtboardTree({ artboard }: { artboard: ArtboardInfo }) {
           key={layer.key}
           layer={layer}
           depth={depth}
-          expanded={!collapsed.has(layer.key)}
-          onToggle={() =>
-            setCollapsed((c) => {
-              const next = new Set(c);
-              if (!next.delete(layer.key)) next.add(layer.key);
-              return next;
-            })
-          }
+          expanded={layer.expanded}
+          // Editor state saved with the project, not an undo step.
+          onToggle={() => engine.run((app) => app.set_expanded(layer.key, !layer.expanded))}
           selected={selected.has(layer.key)}
           drop={drag.target?.key === layer.key ? drag.target.position : null}
           onSelect={(e) => select(layer.key, e)}

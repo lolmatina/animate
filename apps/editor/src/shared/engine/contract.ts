@@ -50,7 +50,6 @@ export interface NodeInfo {
   strokes: Paint[];
   hidden: boolean;
   locked: boolean;
-  expanded: boolean;
   clip: boolean;
 }
 
@@ -145,7 +144,6 @@ export type NodePatch = Partial<{
   strokes: Paint[];
   hidden: boolean;
   locked: boolean;
-  expanded: boolean;
 }>;
 
 export type ArtboardPatch = Partial<{

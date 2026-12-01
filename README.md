@@ -364,7 +364,7 @@ pnpm install
 |---|---|
 | `pnpm dev` | Debug WASM build, then the playground at http://localhost:5173 (animated rectangle prototype) |
 | `pnpm build:wasm` | Release WASM build into `packages/runtime/wasm` |
-| `pnpm dev:editor` | Debug editor WASM build, then the editor at http://localhost:5173 (`?fixture=<name>` opens a file from `fixtures/`) |
+| `pnpm dev:editor` | Debug editor WASM build, then the editor at http://localhost:5173/projects (`/projects/new?fixture=<name>` opens a file from `fixtures/` as a new project) |
 | `pnpm build:editor-wasm` | Release editor WASM build into `apps/editor/wasm` |
 | `pnpm size` | Checks the runtime against the 200 KB gzip budget and reports the editor WASM size (run after the WASM builds) |
 | `pnpm typecheck` | TypeScript checks for all packages |

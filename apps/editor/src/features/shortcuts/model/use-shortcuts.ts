@@ -1,8 +1,9 @@
 import { useEffect } from "react";
 
 import { useEngine } from "@/shared/engine";
+import { isTyping } from "@/shared/lib";
 
-import { isTyping, matches, SHORTCUTS } from "./shortcuts";
+import { matches, SHORTCUTS } from "./shortcuts";
 
 /** Installs the editor's keyboard shortcuts on the window. */
 export function useShortcuts() {

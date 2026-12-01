@@ -383,3 +383,38 @@ fn artboard_labels_follow_the_camera() {
     assert_eq!(labels[0]["width"], 400.0);
     assert_eq!(labels[0]["height"], 200.0);
 }
+
+#[test]
+fn expansion_is_saved_but_not_undoable() {
+    let mut ws = workspace();
+    let (ab, g) = (artboard(&ws), k(&ws, "g"));
+    assert_eq!(parse(&ws.layers_json(&ab))[0]["expanded"], false);
+
+    ws.set_expanded_json(&g, true);
+    let changes = parse(&ws.take_changes_json());
+    assert_eq!(changes["structure"], json!([ab]), "the layer tree changed");
+    assert_eq!(changes["document"], false);
+    assert_eq!(parse(&ws.layers_json(&ab))[0]["expanded"], true);
+    assert!(!ws.editor.can_undo(), "not an undo step");
+    assert!(!ws.editor.is_dirty());
+
+    // Saved with the project (not marking it saved), and opened again.
+    let project = ws.editor.project_json();
+    assert!(project.contains("\"expanded\": true"), "{project}");
+    assert!(!ws.editor.export().unwrap().contains("expanded"));
+    let reopened = Workspace::new(Editor::open(&project).unwrap());
+    assert_eq!(parse(&reopened.layers_json(&ab))[0]["expanded"], true);
+
+    // An edit and its undo leave the expansion alone.
+    apply(
+        &mut ws,
+        json!([{ "type": "setNode", "node": g, "patch": { "name": "G" } }]),
+    )
+    .unwrap();
+    ws.undo();
+    assert_eq!(parse(&ws.layers_json(&ab))[0]["expanded"], true);
+
+    ws.set_expanded_json(&g, false);
+    ws.set_expanded_json("bogus", true);
+    assert_eq!(parse(&ws.layers_json(&ab))[0]["expanded"], false);
+}

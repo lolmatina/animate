@@ -27,6 +27,9 @@ pub struct ChangeSet {
     /// Animations whose data, tracks or keys changed, or that were added or
     /// removed.
     pub animations: BTreeSet<AnimationKey>,
+    /// Artboards whose layer expansion changed (editor state; nothing to
+    /// project).
+    pub expanded: BTreeSet<ArtboardKey>,
     pub selection: bool,
     /// Undo or redo availability, or the saved state, may have changed.
     pub history: bool,
@@ -47,6 +50,7 @@ impl ChangeSet {
         self.values.extend(other.values);
         self.geometry.extend(other.geometry);
         self.animations.extend(other.animations);
+        self.expanded.extend(other.expanded);
         self.selection |= other.selection;
         self.history |= other.history;
         self.document |= other.document;

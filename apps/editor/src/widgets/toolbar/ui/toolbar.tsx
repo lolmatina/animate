@@ -2,6 +2,7 @@ import { Hand, Maximize, Minus, MousePointer2, Plus } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { useView } from "@/entities/project";
+import { ProjectNameField } from "@/features/manage-projects";
 import { UndoRedoButtons } from "@/features/undo-redo";
 import { useEngine, type Tool } from "@/shared/engine";
 import {
@@ -13,6 +14,8 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/shared/ui";
+
+import { FileMenu } from "./file-menu";
 
 const TOOLS: { tool: Tool; label: string; key: string; Icon: typeof Hand }[] = [
   { tool: "select", label: "Select", key: "V", Icon: MousePointer2 },
@@ -40,12 +43,18 @@ function IconButton({
   );
 }
 
-export function Toolbar() {
+/** The open project, as the toolbar shows it. */
+export interface ToolbarProject {
+  id: string;
+  name: string;
+}
+
+export function Toolbar({ project }: { project: ToolbarProject }) {
   const engine = useEngine();
   const view = useView();
   return (
-    <header className="flex h-11 shrink-0 items-center gap-2 border-b px-2">
-      <span className="px-2 text-sm font-semibold tracking-tight">AniMate</span>
+    <header className="relative flex h-11 shrink-0 items-center gap-2 border-b px-2">
+      <FileMenu projectId={project.id} projectName={project.name} />
       <Separator orientation="vertical" className="h-5!" />
       <ToggleGroup
         type="single"
@@ -69,6 +78,9 @@ export function Toolbar() {
       </ToggleGroup>
       <Separator orientation="vertical" className="h-5!" />
       <UndoRedoButtons />
+      <div className="absolute left-1/2 -translate-x-1/2">
+        <ProjectNameField id={project.id} name={project.name} />
+      </div>
       <div className="ml-auto flex items-center">
         <IconButton label="Zoom out (−)" onClick={() => engine.run((a) => a.zoom_by(0.5))}>
           <Minus />

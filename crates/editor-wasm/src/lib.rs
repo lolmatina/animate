@@ -12,4 +12,4 @@
 
 mod app;
 
-pub use app::EditorApp;
+pub use app::{EditorApp, check_file};

@@ -46,7 +46,7 @@ test("select, move, undo and edit in the inspector", async ({ page }) => {
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
 
-  await page.goto(`${EDITOR}?fixture=shapes`);
+  await page.goto(`${EDITOR}projects/new?fixture=shapes`);
   await expect(canvas(page)).toBeVisible();
   await expect(page.getByRole("treeitem", { name: /Shapes/ }).first()).toBeVisible();
 
