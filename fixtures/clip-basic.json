@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "artboards": [{
+    "id": "clip-basic", "name": "Clip basic", "width": 240, "height": 120, "background": "#F8FAFC",
+    "nodes": [
+      { "id": "g", "type": "group", "transform": { "x": 100, "y": 60 } },
+      { "id": "mask", "type": "ellipse", "parent": "g", "clip": true, "w": 140, "h": 90,
+        "fills": [{ "type": "solid", "color": "#000000" }],
+        "strokes": [{ "type": "solid", "color": "#FF00FF", "width": 8 }] },
+      { "id": "top", "type": "rect", "parent": "g", "transform": { "y": -25 }, "w": 180, "h": 50,
+        "fills": [{ "type": "solid", "color": "#EF4444" }] },
+      { "id": "bottom", "type": "rect", "parent": "g", "transform": { "y": 25 }, "w": 180, "h": 50,
+        "fills": [{ "type": "linear", "start": [-90, 0], "end": [90, 0],
+          "stops": [{ "offset": 0, "color": "#2563EB" }, { "offset": 1, "color": "#22C55E" }] }] },
+      { "id": "cross", "type": "path", "parent": "g",
+        "contours": [{ "vertices": [{ "x": -90, "y": -60 }, { "x": 90, "y": 60 }] }],
+        "strokes": [{ "type": "solid", "color": "#111827", "width": 6 }] },
+      { "id": "outside", "type": "rect", "transform": { "x": 205, "y": 60 }, "w": 40, "h": 40,
+        "fills": [{ "type": "solid", "color": "#F59E0B" }] }
+    ]
+  }]
+}

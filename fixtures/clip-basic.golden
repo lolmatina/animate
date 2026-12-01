@@ -1,0 +1,15 @@
+artboard clip-basic "Clip basic" 240.0000x120.0000 background=rgba(0.9725 0.9804 0.9882 1.0000)
+static
+    g world=[1.0000 0.0000 0.0000 1.0000 100.0000 60.0000] opacity=1.0000
+    mask world=[1.0000 0.0000 0.0000 1.0000 100.0000 60.0000] opacity=1.0000 clip
+      fill solid rgba(0.0000 0.0000 0.0000 1.0000)
+      stroke width=8.0000 cap=Butt join=Miter miter=4.0000 solid rgba(1.0000 0.0000 1.0000 1.0000)
+    top world=[1.0000 0.0000 0.0000 1.0000 100.0000 35.0000] opacity=1.0000
+      fill solid rgba(0.9373 0.2667 0.2667 1.0000)
+    bottom world=[1.0000 0.0000 0.0000 1.0000 100.0000 85.0000] opacity=1.0000
+      fill linear (-90.0000, 0.0000) -> (90.0000, 0.0000) | 0.0000 rgba(0.1451 0.3882 0.9216 1.0000) | 1.0000 rgba(0.1333 0.7725 0.3686 1.0000)
+    cross world=[1.0000 0.0000 0.0000 1.0000 100.0000 60.0000] opacity=1.0000
+      stroke width=6.0000 cap=Butt join=Miter miter=4.0000 solid rgba(0.0667 0.0941 0.1529 1.0000)
+    outside world=[1.0000 0.0000 0.0000 1.0000 205.0000 60.0000] opacity=1.0000
+      fill solid rgba(0.9608 0.6196 0.0431 1.0000)
+

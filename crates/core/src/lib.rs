@@ -23,5 +23,5 @@ pub use color::Color;
 pub use easing::{CubicBezier, Ease};
 pub use fit::{Alignment, Fit, fit_transform};
 pub use instance::{Instance, PlaybackEvent};
-pub use load::{Document, LoadError, load, load_json};
+pub use load::{Document, LoadError, MAX_CLIP_DEPTH, load, load_json};
 pub use math::Mat2D;

@@ -75,12 +75,16 @@ pub fn build_path(shape: &Shape) -> Option<PathData> {
         &Shape::Rect { w, h, r } => Some(rect_path(w, h, r)),
         &Shape::Ellipse { w, h } => Some(ellipse_path(w / 2.0, h / 2.0)),
         Shape::Path {
-            vertices,
-            closed,
+            contours,
             fill_rule,
         } => {
-            let mut path = vertex_path(vertices, *closed);
-            path.fill_rule = *fill_rule;
+            let mut path = PathData {
+                fill_rule: *fill_rule,
+                ..PathData::default()
+            };
+            for contour in contours {
+                add_contour(&mut path, &contour.vertices, contour.closed);
+            }
             Some(path)
         }
     }
@@ -122,26 +126,25 @@ fn ellipse_path(rx: f32, ry: f32) -> PathData {
     path
 }
 
-/// A pen-tool path. A segment is a cubic when either end has a handle on that
-/// side, otherwise a line. Handles are relative to their vertex.
-fn vertex_path(vertices: &[Vertex], closed: bool) -> PathData {
-    let mut path = PathData::default();
+/// Appends one pen-tool contour. A segment is a cubic when either end has a
+/// handle on that side, otherwise a line. Handles are relative to their
+/// vertex. A contour without vertices adds nothing.
+fn add_contour(path: &mut PathData, vertices: &[Vertex], closed: bool) {
     let Some(first) = vertices.first() else {
-        return path;
+        return;
     };
     path.move_to([first.x, first.y]);
     for pair in vertices.windows(2) {
-        segment(&mut path, &pair[0], &pair[1]);
+        segment(path, &pair[0], &pair[1]);
     }
     if closed {
         if let [.., last] = vertices {
             if vertices.len() > 1 {
-                segment(&mut path, last, first);
+                segment(path, last, first);
             }
         }
         path.close();
     }
-    path
 }
 
 fn segment(path: &mut PathData, from: &Vertex, to: &Vertex) {
@@ -159,6 +162,7 @@ fn segment(path: &mut PathData, from: &Vertex, to: &Vertex) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use animate_core::Contour;
 
     fn vertex(x: f32, y: f32, in_handle: Option<[f32; 2]>, out_handle: Option<[f32; 2]>) -> Vertex {
         Vertex {
@@ -202,17 +206,29 @@ mod tests {
         assert_eq!(ends, [[0.0, 3.0], [-5.0, 0.0], [0.0, -3.0], [5.0, 0.0]]);
     }
 
+    fn path(contours: Vec<(Vec<Vertex>, bool)>, fill_rule: FillRule) -> Shape {
+        Shape::Path {
+            contours: contours
+                .into_iter()
+                .map(|(vertices, closed)| Contour { vertices, closed })
+                .collect(),
+            fill_rule,
+        }
+    }
+
     #[test]
     fn vertex_handles_make_cubics() {
-        let path = build_path(&Shape::Path {
-            vertices: vec![
-                vertex(0.0, 0.0, None, Some([1.0, 0.0])),
-                vertex(10.0, 0.0, None, None),
-                vertex(10.0, 10.0, Some([0.0, -2.0]), None),
-            ],
-            closed: true,
-            fill_rule: FillRule::Evenodd,
-        })
+        let path = build_path(&path(
+            vec![(
+                vec![
+                    vertex(0.0, 0.0, None, Some([1.0, 0.0])),
+                    vertex(10.0, 0.0, None, None),
+                    vertex(10.0, 10.0, Some([0.0, -2.0]), None),
+                ],
+                true,
+            )],
+            FillRule::Evenodd,
+        ))
         .unwrap();
         use Verb::*;
         // v0 -> v1: out handle on v0. v1 -> v2: in handle on v2. Closing
@@ -225,14 +241,16 @@ mod tests {
 
     #[test]
     fn closing_segment_uses_handles() {
-        let path = build_path(&Shape::Path {
-            vertices: vec![
-                vertex(0.0, 0.0, Some([-1.0, 0.0]), None),
-                vertex(10.0, 0.0, None, None),
-            ],
-            closed: true,
-            fill_rule: FillRule::Nonzero,
-        })
+        let path = build_path(&path(
+            vec![(
+                vec![
+                    vertex(0.0, 0.0, Some([-1.0, 0.0]), None),
+                    vertex(10.0, 0.0, None, None),
+                ],
+                true,
+            )],
+            FillRule::Nonzero,
+        ))
         .unwrap();
         use Verb::*;
         assert_eq!(path.verbs, [Move, Line, Cubic, Close]);
@@ -240,15 +258,36 @@ mod tests {
     }
 
     #[test]
+    fn each_contour_is_a_subpath() {
+        let line = |x| {
+            vec![
+                vertex(x, 0.0, None, None),
+                vertex(x + 1.0, 0.0, None, None),
+                vertex(x, 1.0, None, None),
+            ]
+        };
+        let path = build_path(&path(
+            vec![(line(0.0), true), (vec![], true), (line(5.0), false)],
+            FillRule::Evenodd,
+        ))
+        .unwrap();
+        use Verb::*;
+        // The empty contour adds nothing; the open one has no Close.
+        assert_eq!(
+            path.verbs,
+            [Move, Line, Line, Line, Close, Move, Line, Line]
+        );
+        assert_eq!(path.points[4], [5.0, 0.0]);
+        assert_eq!(path.fill_rule, FillRule::Evenodd);
+    }
+
+    #[test]
     fn groups_and_empty_paths() {
         assert_eq!(build_path(&Shape::Group), None);
-        let empty = build_path(&Shape::Path {
-            vertices: vec![],
-            closed: true,
-            fill_rule: FillRule::Nonzero,
-        })
-        .unwrap();
-        assert!(empty.is_empty());
-        assert_eq!(empty.bounds(), None);
+        for contours in [vec![], vec![(vec![], true)]] {
+            let empty = build_path(&path(contours, FillRule::Nonzero)).unwrap();
+            assert!(empty.is_empty());
+            assert_eq!(empty.bounds(), None);
+        }
     }
 }

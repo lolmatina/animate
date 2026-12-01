@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "artboards": [{
+    "id": "clip-animated", "name": "Clip animated", "width": 200, "height": 100, "background": "#0F172A",
+    "nodes": [
+      { "id": "card", "type": "group", "transform": { "x": 100, "y": 50 } },
+      { "id": "lens", "type": "ellipse", "parent": "card", "clip": true, "transform": { "x": -80 },
+        "w": 50, "h": 50 },
+      { "id": "panel", "type": "rect", "parent": "card", "w": 200, "h": 100,
+        "fills": [{ "type": "linear", "start": [-100, -50], "end": [100, 50],
+          "stops": [{ "offset": 0, "color": "#F472B6" }, { "offset": 0.5, "color": "#FACC15" },
+                    { "offset": 1, "color": "#38BDF8" }] }] },
+      { "id": "bar", "type": "rect", "parent": "card", "transform": { "y": 10 }, "w": 160, "h": 10, "r": 5,
+        "fills": [{ "type": "solid", "color": "#0F172A" }] }
+    ],
+    "animations": [{
+      "id": "reveal", "name": "reveal", "duration": 2, "fps": 60, "loop": "pingPong",
+      "tracks": [
+        { "node": "lens", "prop": "x", "keys": [
+          { "t": 0, "v": -80, "ease": [0.4, 0, 0.2, 1] }, { "t": 2, "v": 80 }] },
+        { "node": "lens", "prop": "scaleX", "keys": [{ "t": 0, "v": 1 }, { "t": 1, "v": 2.4 }, { "t": 2, "v": 1 }] },
+        { "node": "lens", "prop": "scaleY", "keys": [{ "t": 0, "v": 1 }, { "t": 1, "v": 1.6 }, { "t": 2, "v": 1 }] },
+        { "node": "lens", "prop": "rotation", "keys": [{ "t": 0, "v": 0 }, { "t": 2, "v": 90 }] }
+      ]
+    }]
+  }]
+}

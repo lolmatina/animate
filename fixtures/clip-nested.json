@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "artboards": [{
+    "id": "clip-nested", "name": "Clip nested", "width": 240, "height": 120, "background": "#FFFFFF",
+    "nodes": [
+      { "id": "bg", "type": "rect", "transform": { "x": 120, "y": 60 }, "w": 240, "h": 120,
+        "fills": [{ "type": "solid", "color": "#E2E8F0" }] },
+      { "id": "a", "type": "group", "transform": { "x": 60, "y": 60 } },
+      { "id": "square", "type": "rect", "parent": "a", "clip": true, "w": 100, "h": 100 },
+      { "id": "wide", "type": "ellipse", "parent": "a", "clip": true, "w": 130, "h": 70 },
+      { "id": "fill", "type": "rect", "parent": "a", "w": 140, "h": 140,
+        "fills": [{ "type": "solid", "color": "#F97316" }] },
+      { "id": "inner", "type": "group", "parent": "a", "transform": { "rotation": 20 } },
+      { "id": "ring", "type": "path", "parent": "inner", "clip": true, "fillRule": "evenodd",
+        "contours": [
+          { "closed": true, "vertices": [
+            { "x": 32, "y": 0, "in": [0, -17.67], "out": [0, 17.67] },
+            { "x": 0, "y": 32, "in": [17.67, 0], "out": [-17.67, 0] },
+            { "x": -32, "y": 0, "in": [0, 17.67], "out": [0, -17.67] },
+            { "x": 0, "y": -32, "in": [-17.67, 0], "out": [17.67, 0] }
+          ] },
+          { "closed": true, "vertices": [
+            { "x": 14, "y": 0, "in": [0, -7.73], "out": [0, 7.73] },
+            { "x": 0, "y": 14, "in": [7.73, 0], "out": [-7.73, 0] },
+            { "x": -14, "y": 0, "in": [0, 7.73], "out": [0, -7.73] },
+            { "x": 0, "y": -14, "in": [-7.73, 0], "out": [7.73, 0] }
+          ] }
+        ] },
+      { "id": "stripes", "type": "rect", "parent": "inner", "w": 90, "h": 24,
+        "fills": [{ "type": "solid", "color": "#7C3AED" }],
+        "strokes": [{ "type": "solid", "color": "#111827", "width": 4 }] },
+      { "id": "diamond", "type": "path", "clip": true, "transform": { "x": 180, "y": 60 },
+        "contours": [{ "closed": true, "vertices": [
+          { "x": 0, "y": -50 }, { "x": 50, "y": 0 }, { "x": 0, "y": 50 }, { "x": -50, "y": 0 }
+        ] }] },
+      { "id": "disc", "type": "ellipse", "transform": { "x": 180, "y": 60 }, "w": 90, "h": 90,
+        "fills": [{ "type": "radial", "center": [0, 0], "radius": 45,
+          "stops": [{ "offset": 0, "color": "#14B8A6" }, { "offset": 1, "color": "#0F766E" }] }],
+        "strokes": [{ "type": "solid", "color": "#064E3B", "width": 6 }] }
+    ]
+  }]
+}

@@ -6,9 +6,18 @@ edition.workspace = true
 rust-version.workspace = true
 license = "MIT"
 
+[features]
+# Serialization and the editor's extension objects. Never enabled by the
+# runtime: it would add serialization code to the size-budgeted wasm.
+editor = []
+
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
+
+[dev-dependencies]
+# The tests cover the `editor` feature too.
+animate-format = { path = ".", features = ["editor"] }
 
 [lints]
 workspace = true

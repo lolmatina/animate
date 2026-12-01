@@ -8,6 +8,8 @@
 //!
 //! See `docs/design/phase-1-runtime.md` for the format decisions.
 
+#[cfg(feature = "editor")]
+pub mod editor;
 mod error;
 mod migrate;
 pub mod schema;
@@ -48,6 +50,19 @@ pub fn parse_json(json: &str) -> Result<File, FormatError> {
     let mut tree: serde_json::Value = serde_json::from_str(json).map_err(FormatError::json)?;
     migrate::run(&mut tree, version, migrate::MIGRATIONS)?;
     serde_json::from_value(tree).map_err(FormatError::json)
+}
+
+/// Writes a file as JSON, leaving out every field that has its default value.
+/// `pretty` indents with two spaces; otherwise the output is minified.
+#[cfg(feature = "editor")]
+pub fn to_json(file: &File, pretty: bool) -> String {
+    let result = if pretty {
+        serde_json::to_string_pretty(file)
+    } else {
+        serde_json::to_string(file)
+    };
+    // Only fails for maps with non-string keys, which the schema has none of.
+    result.expect("the schema always serializes")
 }
 
 #[cfg(test)]

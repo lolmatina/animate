@@ -8,12 +8,12 @@
       { "id": "ellipse", "type": "ellipse", "transform": { "x": 150, "y": 60 }, "w": 80, "h": 50,
         "fills": [{ "type": "solid", "color": "#22C55E" }],
         "strokes": [{ "type": "solid", "color": "#14532D", "width": 3 }] },
-      { "id": "path", "type": "path", "transform": { "x": 250, "y": 60 }, "closed": true, "fillRule": "evenodd",
-        "vertices": [
+      { "id": "path", "type": "path", "transform": { "x": 250, "y": 60 }, "fillRule": "evenodd",
+        "contours": [{ "closed": true, "vertices": [
           { "x": 0, "y": -35, "out": [20, 0] },
           { "x": 35, "y": 30, "in": [0, -20] },
           { "x": -35, "y": 30 }
-        ],
+        ] }],
         "fills": [{ "type": "solid", "color": "#3B82F680" }],
         "strokes": [{ "type": "solid", "color": "#1E3A8A", "width": 2, "cap": "round", "join": "bevel" }] }
     ]

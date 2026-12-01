@@ -1,0 +1,19 @@
+artboard clip-nested "Clip nested" 240.0000x120.0000 background=rgba(1.0000 1.0000 1.0000 1.0000)
+static
+    bg world=[1.0000 0.0000 0.0000 1.0000 120.0000 60.0000] opacity=1.0000
+      fill solid rgba(0.8863 0.9098 0.9412 1.0000)
+    a world=[1.0000 0.0000 0.0000 1.0000 60.0000 60.0000] opacity=1.0000
+    square world=[1.0000 0.0000 0.0000 1.0000 60.0000 60.0000] opacity=1.0000 clip
+    wide world=[1.0000 0.0000 0.0000 1.0000 60.0000 60.0000] opacity=1.0000 clip
+    fill world=[1.0000 0.0000 0.0000 1.0000 60.0000 60.0000] opacity=1.0000
+      fill solid rgba(0.9765 0.4510 0.0863 1.0000)
+    inner world=[0.9397 0.3420 -0.3420 0.9397 60.0000 60.0000] opacity=1.0000
+    ring world=[0.9397 0.3420 -0.3420 0.9397 60.0000 60.0000] opacity=1.0000 clip
+    stripes world=[0.9397 0.3420 -0.3420 0.9397 60.0000 60.0000] opacity=1.0000
+      fill solid rgba(0.4863 0.2275 0.9294 1.0000)
+      stroke width=4.0000 cap=Butt join=Miter miter=4.0000 solid rgba(0.0667 0.0941 0.1529 1.0000)
+    diamond world=[1.0000 0.0000 0.0000 1.0000 180.0000 60.0000] opacity=1.0000 clip
+    disc world=[1.0000 0.0000 0.0000 1.0000 180.0000 60.0000] opacity=1.0000
+      fill radial (0.0000, 0.0000) r=45.0000 | 0.0000 rgba(0.0784 0.7216 0.6510 1.0000) | 1.0000 rgba(0.0588 0.4627 0.4314 1.0000)
+      stroke width=6.0000 cap=Butt join=Miter miter=4.0000 solid rgba(0.0235 0.3059 0.2314 1.0000)
+

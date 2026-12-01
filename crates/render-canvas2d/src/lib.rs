@@ -8,6 +8,8 @@
 //!   boundary again.
 //! - Layers draw into detached, frame-sized `<canvas>` elements pooled per
 //!   nesting depth, composited with `globalAlpha` + `drawImage`.
+//! - Clips are `save()` + `clip()` on the current target, undone with
+//!   `restore()`; the state cache is saved and restored with them.
 //!
 //! The main canvas is sized by the host (device pixels). Its context state is
 //! treated as unknown at the start of every frame, because resizing a canvas
@@ -49,6 +51,8 @@ pub struct CanvasRenderer {
     /// Layer surfaces, one per nesting depth, frame-sized.
     surfaces: Vec<Surface>,
     layers: Vec<Layer>,
+    /// The layer depth (target) of each open clip, innermost last.
+    clips: Vec<usize>,
     width: u32,
     height: u32,
     frame: u64,
@@ -77,9 +81,11 @@ struct Layer {
 struct Target {
     ctx: CanvasRenderingContext2d,
     state: State,
+    /// States saved with `ctx.save()`, restored with `ctx.restore()`.
+    saved: Vec<State>,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct State {
     transform: Option<[f32; 6]>,
     alpha: Option<f32>,
@@ -93,6 +99,26 @@ impl Target {
         Self {
             ctx,
             state: State::default(),
+            saved: Vec::new(),
+        }
+    }
+
+    fn save(&mut self) {
+        self.ctx.save();
+        self.saved.push(self.state.clone());
+    }
+
+    fn restore(&mut self) {
+        if let Some(state) = self.saved.pop() {
+            self.ctx.restore();
+            self.state = state;
+        }
+    }
+
+    /// Undoes every `save()` still open, e.g. after an unbalanced frame.
+    fn restore_all(&mut self) {
+        while !self.saved.is_empty() {
+            self.restore();
         }
     }
 
@@ -172,6 +198,7 @@ impl CanvasRenderer {
             styles: StyleCache::new(),
             surfaces: Vec::new(),
             layers: Vec::new(),
+            clips: Vec::new(),
             width: 1,
             height: 1,
             frame: 0,
@@ -193,6 +220,7 @@ impl CanvasRenderer {
                 surface.canvas.set_width(width);
                 surface.canvas.set_height(height);
                 surface.target.state = State::default();
+                surface.target.saved.clear();
             }
             return true;
         }
@@ -294,6 +322,11 @@ impl Renderer for CanvasRenderer {
         self.height = height.max(1);
         self.frame += 1;
         self.layers.clear();
+        self.clips.clear();
+        self.main.restore_all();
+        for surface in &mut self.surfaces {
+            surface.target.restore_all();
+        }
         // The host may have resized the canvas, which resets its state.
         self.main.state = State::default();
         self.main.set_transform(&Mat2D::IDENTITY);
@@ -395,6 +428,36 @@ impl Renderer for CanvasRenderer {
             .draw_image_with_html_canvas_element_and_sw_and_sh_and_dx_and_dy_and_dw_and_dh(
                 source, x, y, w, h, x, y, w, h,
             );
+    }
+
+    fn push_clip(&mut self, path: PathId, transform: &Mat2D) {
+        let depth = self.depth();
+        self.clips.push(depth);
+        let target = target_at(&mut self.main, &mut self.surfaces, depth);
+        target.save();
+        let m = transform;
+        let drawable = [m.a, m.b, m.c, m.d, m.e, m.f].iter().all(|v| v.is_finite());
+        match self.paths.get(path.0 as usize).and_then(Option::as_ref) {
+            Some(CanvasPath {
+                path: Some(path2d),
+                rule,
+            }) if drawable => {
+                target.set_transform(transform);
+                target.ctx.clip_with_path_2d_and_winding(path2d, *rule);
+            }
+            // Clip to nothing, like a path that fills nothing.
+            _ => {
+                if let Ok(empty) = Path2d::new() {
+                    target.ctx.clip_with_path_2d(&empty);
+                }
+            }
+        }
+    }
+
+    fn pop_clip(&mut self) {
+        if let Some(depth) = self.clips.pop() {
+            target_at(&mut self.main, &mut self.surfaces, depth).restore();
+        }
     }
 
     fn end_frame(&mut self) {}

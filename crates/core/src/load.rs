@@ -5,9 +5,14 @@ use std::{collections::HashMap, fmt, rc::Rc};
 use animate_format as f;
 
 use crate::{
-    Animation, Artboard, Color, CubicBezier, Ease, GradientStop, NodeId, NodeProp, Nodes, Paint,
-    PaintKind, PaintRange, Shape, StopRange, StrokeStyle, Target, Track, TrackValues, Vertex,
+    Animation, Artboard, Color, Contour, CubicBezier, Ease, GradientStop, NodeId, NodeProp, Nodes,
+    Paint, PaintKind, PaintRange, Shape, StopRange, StrokeStyle, Target, Track, TrackValues,
+    Vertex,
 };
+
+/// The deepest clip nesting a file may use. Renderers add one level for the
+/// artboard bounds; the WebGL2 backend supports 127.
+pub const MAX_CLIP_DEPTH: u32 = 64;
 
 /// A loaded file: its artboards, ready to instantiate.
 #[derive(Clone, Debug)]
@@ -128,6 +133,10 @@ impl ArtboardBuilder {
         // Ancestors of the current position in the pre-order walk.
         let mut open: Vec<usize> = Vec::new();
         nodes.subtree_end = vec![defs.len() as u32; defs.len()];
+        // Clips in effect at each node, and clips among each node's children
+        // so far (index `defs.len()` stands for the artboard root).
+        let mut clips_at = vec![0u32; defs.len()];
+        let mut child_clips = vec![0u32; defs.len() + 1];
 
         for (i, def) in defs.iter().enumerate() {
             let at = |e: String| format!("node '{}': {e}", def.id);
@@ -172,9 +181,22 @@ impl ArtboardBuilder {
             }
             open.push(i);
 
+            let slot = parent.unwrap_or(defs.len());
+            clips_at[i] = parent.map_or(0, |p| clips_at[p]) + child_clips[slot];
+            if def.clip {
+                if def.kind == f::NodeType::Group {
+                    return Err(at("only shapes can clip, not groups".into()));
+                }
+                if clips_at[i] >= MAX_CLIP_DEPTH {
+                    return Err(at(format!("clips nest more than {MAX_CLIP_DEPTH} deep")));
+                }
+                child_clips[slot] += 1;
+            }
+
             nodes.ids.push(def.id.clone());
             nodes.parent.push(parent.map(|p| NodeId(p as u32)));
             nodes.shape.push(shape(def).map_err(at)?);
+            nodes.clip.push(def.clip);
             nodes.paints.push(self.node_paints(def).map_err(at)?);
             let t = &def.transform;
             let opacity = def.opacity.unwrap_or(1.0);
@@ -442,20 +464,32 @@ fn shape(def: &f::Node) -> Result<Shape> {
             h: size(def.h, "h")?,
         },
         f::NodeType::Path => {
-            let defs = def.vertices.as_ref().ok_or("needs 'vertices'")?;
-            let mut vertices = Vec::with_capacity(defs.len());
-            for v in defs {
-                let handle = |h: Option<[f32; 2]>| h.map(|p| point(Some(p), "handle")).transpose();
-                vertices.push(Vertex {
-                    x: finite(v.x, "vertex")?,
-                    y: finite(v.y, "vertex")?,
-                    in_handle: handle(v.in_handle)?,
-                    out_handle: handle(v.out_handle)?,
+            if def.vertices.is_some() || def.closed.is_some() {
+                return Err("'vertices' and 'closed' were replaced by \
+                     'contours': [{ \"closed\": ..., \"vertices\": [...] }]"
+                    .into());
+            }
+            let defs = def.contours.as_ref().ok_or("needs 'contours'")?;
+            let mut contours = Vec::with_capacity(defs.len());
+            for contour in defs {
+                let mut vertices = Vec::with_capacity(contour.vertices.len());
+                for v in &contour.vertices {
+                    let handle =
+                        |h: Option<[f32; 2]>| h.map(|p| point(Some(p), "handle")).transpose();
+                    vertices.push(Vertex {
+                        x: finite(v.x, "vertex")?,
+                        y: finite(v.y, "vertex")?,
+                        in_handle: handle(v.in_handle)?,
+                        out_handle: handle(v.out_handle)?,
+                    });
+                }
+                contours.push(Contour {
+                    vertices,
+                    closed: contour.closed,
                 });
             }
             Shape::Path {
-                vertices,
-                closed: def.closed.unwrap_or(false),
+                contours,
                 fill_rule: def.fill_rule.unwrap_or_default(),
             }
         }

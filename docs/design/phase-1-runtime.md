@@ -94,6 +94,8 @@ All fields are optional with the defaults shown. The local matrix is `T(x, y) ·
 | `ellipse` | `w`, `h` | centered on the local origin |
 | `path` | `vertices`, `closed`, `fillRule` (`"nonzero"` default, or `"evenodd"`) | as given |
 
+*Changed in Phase 2: `vertices`/`closed` moved into `"contours": [{ "closed", "vertices" }]` (multi-contour paths), and shapes gained `"clip"`; see `phase-2-editor.md` §6.*
+
 Path vertices (the pen-tool model: each vertex has optional handles relative to its position):
 
 ```jsonc

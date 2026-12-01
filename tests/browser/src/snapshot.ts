@@ -14,6 +14,11 @@ const fixtures = Object.fromEntries(
 
 /** Drawing scale: canvas CSS px per artboard unit (at DPR 1). */
 const SCALE = 2;
+/**
+ * Fixtures drawn on a canvas wider than the artboard (extra artboard units on
+ * each side), so contain-fit leaves bands where overflowing content would show.
+ */
+const SIDE_BANDS: Record<string, number> = { "artboard-overflow": 50 };
 
 export interface Case {
   fixture: string;
@@ -33,7 +38,7 @@ async function render(c: Case): Promise<void> {
   if (!json) throw new Error(`no fixture ${c.fixture}`);
   const { width, height } = JSON.parse(json).artboards[0];
   const canvas = document.createElement("canvas");
-  canvas.style.width = `${width * SCALE}px`;
+  canvas.style.width = `${(width + 2 * (SIDE_BANDS[c.fixture] ?? 0)) * SCALE}px`;
   canvas.style.height = `${height * SCALE}px`;
   document.body.append(canvas);
   current = await AniMate.load({

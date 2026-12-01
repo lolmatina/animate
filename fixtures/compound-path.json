@@ -1,0 +1,58 @@
+{
+  "version": 1,
+  "artboards": [{
+    "id": "compound-path", "name": "Compound path", "width": 340, "height": 120, "background": "#F1F5F9",
+    "nodes": [
+      { "id": "evenodd", "type": "path", "transform": { "x": 50, "y": 60 }, "fillRule": "evenodd",
+        "contours": [
+          { "closed": true, "vertices": [
+            { "x": 40, "y": 0, "in": [0, -22.09], "out": [0, 22.09] },
+            { "x": 0, "y": 40, "in": [22.09, 0], "out": [-22.09, 0] },
+            { "x": -40, "y": 0, "in": [0, 22.09], "out": [0, -22.09] },
+            { "x": 0, "y": -40, "in": [-22.09, 0], "out": [22.09, 0] } ] },
+          { "closed": true, "vertices": [
+            { "x": 20, "y": 0, "in": [0, -11.05], "out": [0, 11.05] },
+            { "x": 0, "y": 20, "in": [11.05, 0], "out": [-11.05, 0] },
+            { "x": -20, "y": 0, "in": [0, 11.05], "out": [0, -11.05] },
+            { "x": 0, "y": -20, "in": [-11.05, 0], "out": [11.05, 0] } ] }
+        ],
+        "fills": [{ "type": "solid", "color": "#0EA5E9" }] },
+      { "id": "nonzero-hole", "type": "path", "transform": { "x": 130, "y": 60 },
+        "contours": [
+          { "closed": true, "vertices": [
+            { "x": 40, "y": 0, "in": [0, -22.09], "out": [0, 22.09] },
+            { "x": 0, "y": 40, "in": [22.09, 0], "out": [-22.09, 0] },
+            { "x": -40, "y": 0, "in": [0, 22.09], "out": [0, -22.09] },
+            { "x": 0, "y": -40, "in": [-22.09, 0], "out": [22.09, 0] } ] },
+          { "closed": true, "vertices": [
+            { "x": 20, "y": 0, "in": [0, 11.05], "out": [0, -11.05] },
+            { "x": 0, "y": -20, "in": [11.05, 0], "out": [-11.05, 0] },
+            { "x": -20, "y": 0, "in": [0, -11.05], "out": [0, 11.05] },
+            { "x": 0, "y": 20, "in": [-11.05, 0], "out": [11.05, 0] } ] }
+        ],
+        "fills": [{ "type": "solid", "color": "#A855F7" }],
+        "strokes": [{ "type": "solid", "color": "#3B0764", "width": 3 }] },
+      { "id": "nonzero-solid", "type": "path", "transform": { "x": 210, "y": 60 },
+        "contours": [
+          { "closed": true, "vertices": [
+            { "x": 40, "y": 0, "in": [0, -22.09], "out": [0, 22.09] },
+            { "x": 0, "y": 40, "in": [22.09, 0], "out": [-22.09, 0] },
+            { "x": -40, "y": 0, "in": [0, 22.09], "out": [0, -22.09] },
+            { "x": 0, "y": -40, "in": [-22.09, 0], "out": [22.09, 0] } ] },
+          { "closed": true, "vertices": [
+            { "x": 20, "y": 0, "in": [0, -11.05], "out": [0, 11.05] },
+            { "x": 0, "y": 20, "in": [11.05, 0], "out": [-11.05, 0] },
+            { "x": -20, "y": 0, "in": [0, 11.05], "out": [0, -11.05] },
+            { "x": 0, "y": -20, "in": [-11.05, 0], "out": [11.05, 0] } ] }
+        ],
+        "fills": [{ "type": "solid", "color": "#F43F5E" }] },
+      { "id": "mixed", "type": "path", "transform": { "x": 290, "y": 60 },
+        "contours": [
+          { "vertices": [{ "x": -35, "y": -35 }, { "x": -15, "y": -15 }, { "x": 5, "y": -35 }, { "x": 25, "y": -15 }] },
+          { "closed": true, "vertices": [{ "x": -30, "y": 35 }, { "x": 0, "y": -5 }, { "x": 30, "y": 35 }] }
+        ],
+        "fills": [{ "type": "solid", "color": "#FDE68A" }],
+        "strokes": [{ "type": "solid", "color": "#92400E", "width": 4, "join": "round", "cap": "round" }] }
+    ]
+  }]
+}

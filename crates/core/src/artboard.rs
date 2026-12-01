@@ -76,6 +76,10 @@ pub struct Nodes {
     /// `i + 1..subtree_end[i]`.
     pub subtree_end: Vec<u32>,
     pub shape: Vec<Shape>,
+    /// Clip shapes are not painted. Their fill area clips their later
+    /// siblings (and those siblings' subtrees) up to the end of their
+    /// parent's subtree; several clips intersect.
+    pub clip: Vec<bool>,
     pub paints: Vec<PaintRange>,
     /// Base (unanimated) property values, indexed `props[NodeProp as usize][node]`.
     pub props: [Vec<f32>; NodeProp::COUNT],
@@ -88,6 +92,15 @@ impl Nodes {
 
     pub fn is_empty(&self) -> bool {
         self.ids.is_empty()
+    }
+
+    /// Exclusive end of the range a clip node at `node` applies to: its
+    /// parent's subtree end, or the end of the artboard for a root node.
+    pub fn clip_end(&self, node: NodeId) -> u32 {
+        match self.parent[node.index()] {
+            Some(parent) => self.subtree_end[parent.index()],
+            None => self.len() as u32,
+        }
     }
 }
 
@@ -106,11 +119,18 @@ pub enum Shape {
         w: f32,
         h: f32,
     },
+    /// One or more contours sharing one fill rule (holes are contours too).
     Path {
-        vertices: Vec<Vertex>,
-        closed: bool,
+        contours: Vec<Contour>,
         fill_rule: FillRule,
     },
+}
+
+/// A run of path vertices, optionally closed.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Contour {
+    pub vertices: Vec<Vertex>,
+    pub closed: bool,
 }
 
 /// A path vertex. Handles are relative to the vertex.

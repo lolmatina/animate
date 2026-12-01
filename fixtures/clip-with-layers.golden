@@ -1,0 +1,78 @@
+artboard clip-with-layers "Clip with layers" 240.0000x120.0000 background=rgba(0.9961 0.9529 0.7804 1.0000)
+animation pulse "pulse" duration=1.0000 loop=Loop
+  t=0.0000
+    fade world=[1.0000 0.0000 0.0000 1.0000 60.0000 60.0000] opacity=0.5000
+    diamond world=[0.7071 0.7071 -0.7071 0.7071 60.0000 60.0000] opacity=0.0000 clip
+    red world=[1.0000 0.0000 0.0000 1.0000 45.0000 60.0000] opacity=0.5000
+      fill solid rgba(0.8627 0.1490 0.1490 1.0000)
+    blue world=[1.0000 0.0000 0.0000 1.0000 75.0000 60.0000] opacity=0.5000
+      fill solid rgba(0.1451 0.3882 0.9216 1.0000)
+    masked world=[1.0000 0.0000 0.0000 1.0000 180.0000 60.0000] opacity=1.0000
+    window world=[1.0000 0.0000 0.0000 1.0000 180.0000 60.0000] opacity=1.0000 clip
+    inner world=[1.0000 0.0000 0.0000 1.0000 180.0000 60.0000] opacity=1.0000
+    green world=[1.0000 0.0000 0.0000 1.0000 165.0000 50.0000] opacity=1.0000
+      fill solid rgba(0.0863 0.6392 0.2902 1.0000)
+    purple world=[1.0000 0.0000 0.0000 1.0000 195.0000 70.0000] opacity=1.0000
+      fill solid rgba(0.5765 0.2000 0.9176 1.0000)
+      stroke width=3.0000 cap=Butt join=Miter miter=4.0000 solid rgba(0.0000 0.0000 0.0000 1.0000)
+  t=0.2500
+    fade world=[1.0000 0.0000 0.0000 1.0000 60.0000 60.0000] opacity=0.5000
+    diamond world=[0.7071 0.7071 -0.7071 0.7071 60.0000 60.0000] opacity=0.0000 clip
+    red world=[1.0000 0.0000 0.0000 1.0000 45.0000 60.0000] opacity=0.5000
+      fill solid rgba(0.8627 0.1490 0.1490 1.0000)
+    blue world=[1.0000 0.0000 0.0000 1.0000 75.0000 60.0000] opacity=0.5000
+      fill solid rgba(0.1451 0.3882 0.9216 1.0000)
+    masked world=[1.0000 0.0000 0.0000 1.0000 180.0000 60.0000] opacity=1.0000
+    window world=[1.0000 0.0000 0.0000 1.0000 180.0000 60.0000] opacity=1.0000 clip
+    inner world=[1.0000 0.0000 0.0000 1.0000 180.0000 60.0000] opacity=0.6500
+    green world=[1.0000 0.0000 0.0000 1.0000 165.0000 50.0000] opacity=0.6500
+      fill solid rgba(0.0863 0.6392 0.2902 1.0000)
+    purple world=[1.0000 0.0000 0.0000 1.0000 195.0000 70.0000] opacity=0.6500
+      fill solid rgba(0.5765 0.2000 0.9176 1.0000)
+      stroke width=3.0000 cap=Butt join=Miter miter=4.0000 solid rgba(0.0000 0.0000 0.0000 1.0000)
+  t=0.5000
+    fade world=[1.0000 0.0000 0.0000 1.0000 60.0000 60.0000] opacity=0.5000
+    diamond world=[0.7071 0.7071 -0.7071 0.7071 60.0000 60.0000] opacity=0.0000 clip
+    red world=[1.0000 0.0000 0.0000 1.0000 45.0000 60.0000] opacity=0.5000
+      fill solid rgba(0.8627 0.1490 0.1490 1.0000)
+    blue world=[1.0000 0.0000 0.0000 1.0000 75.0000 60.0000] opacity=0.5000
+      fill solid rgba(0.1451 0.3882 0.9216 1.0000)
+    masked world=[1.0000 0.0000 0.0000 1.0000 180.0000 60.0000] opacity=1.0000
+    window world=[1.0000 0.0000 0.0000 1.0000 180.0000 60.0000] opacity=1.0000 clip
+    inner world=[1.0000 0.0000 0.0000 1.0000 180.0000 60.0000] opacity=0.3000
+    green world=[1.0000 0.0000 0.0000 1.0000 165.0000 50.0000] opacity=0.3000
+      fill solid rgba(0.0863 0.6392 0.2902 1.0000)
+    purple world=[1.0000 0.0000 0.0000 1.0000 195.0000 70.0000] opacity=0.3000
+      fill solid rgba(0.5765 0.2000 0.9176 1.0000)
+      stroke width=3.0000 cap=Butt join=Miter miter=4.0000 solid rgba(0.0000 0.0000 0.0000 1.0000)
+  t=0.7500
+    fade world=[1.0000 0.0000 0.0000 1.0000 60.0000 60.0000] opacity=0.5000
+    diamond world=[0.7071 0.7071 -0.7071 0.7071 60.0000 60.0000] opacity=0.0000 clip
+    red world=[1.0000 0.0000 0.0000 1.0000 45.0000 60.0000] opacity=0.5000
+      fill solid rgba(0.8627 0.1490 0.1490 1.0000)
+    blue world=[1.0000 0.0000 0.0000 1.0000 75.0000 60.0000] opacity=0.5000
+      fill solid rgba(0.1451 0.3882 0.9216 1.0000)
+    masked world=[1.0000 0.0000 0.0000 1.0000 180.0000 60.0000] opacity=1.0000
+    window world=[1.0000 0.0000 0.0000 1.0000 180.0000 60.0000] opacity=1.0000 clip
+    inner world=[1.0000 0.0000 0.0000 1.0000 180.0000 60.0000] opacity=0.6500
+    green world=[1.0000 0.0000 0.0000 1.0000 165.0000 50.0000] opacity=0.6500
+      fill solid rgba(0.0863 0.6392 0.2902 1.0000)
+    purple world=[1.0000 0.0000 0.0000 1.0000 195.0000 70.0000] opacity=0.6500
+      fill solid rgba(0.5765 0.2000 0.9176 1.0000)
+      stroke width=3.0000 cap=Butt join=Miter miter=4.0000 solid rgba(0.0000 0.0000 0.0000 1.0000)
+  t=1.0000
+    fade world=[1.0000 0.0000 0.0000 1.0000 60.0000 60.0000] opacity=0.5000
+    diamond world=[0.7071 0.7071 -0.7071 0.7071 60.0000 60.0000] opacity=0.0000 clip
+    red world=[1.0000 0.0000 0.0000 1.0000 45.0000 60.0000] opacity=0.5000
+      fill solid rgba(0.8627 0.1490 0.1490 1.0000)
+    blue world=[1.0000 0.0000 0.0000 1.0000 75.0000 60.0000] opacity=0.5000
+      fill solid rgba(0.1451 0.3882 0.9216 1.0000)
+    masked world=[1.0000 0.0000 0.0000 1.0000 180.0000 60.0000] opacity=1.0000
+    window world=[1.0000 0.0000 0.0000 1.0000 180.0000 60.0000] opacity=1.0000 clip
+    inner world=[1.0000 0.0000 0.0000 1.0000 180.0000 60.0000] opacity=1.0000
+    green world=[1.0000 0.0000 0.0000 1.0000 165.0000 50.0000] opacity=1.0000
+      fill solid rgba(0.0863 0.6392 0.2902 1.0000)
+    purple world=[1.0000 0.0000 0.0000 1.0000 195.0000 70.0000] opacity=1.0000
+      fill solid rgba(0.5765 0.2000 0.9176 1.0000)
+      stroke width=3.0000 cap=Butt join=Miter miter=4.0000 solid rgba(0.0000 0.0000 0.0000 1.0000)
+

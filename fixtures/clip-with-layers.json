@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "artboards": [{
+    "id": "clip-with-layers", "name": "Clip with layers", "width": 240, "height": 120, "background": "#FEF3C7",
+    "nodes": [
+      { "id": "fade", "type": "group", "opacity": 0.5, "transform": { "x": 60, "y": 60 } },
+      { "id": "diamond", "type": "rect", "parent": "fade", "clip": true, "opacity": 0,
+        "transform": { "rotation": 45 }, "w": 76, "h": 76 },
+      { "id": "red", "type": "ellipse", "parent": "fade", "transform": { "x": -15 }, "w": 70, "h": 70,
+        "fills": [{ "type": "solid", "color": "#DC2626" }] },
+      { "id": "blue", "type": "ellipse", "parent": "fade", "transform": { "x": 15 }, "w": 70, "h": 70,
+        "fills": [{ "type": "solid", "color": "#2563EB" }] },
+      { "id": "masked", "type": "group", "transform": { "x": 180, "y": 60 } },
+      { "id": "window", "type": "ellipse", "parent": "masked", "clip": true, "w": 100, "h": 70 },
+      { "id": "inner", "type": "group", "parent": "masked" },
+      { "id": "green", "type": "rect", "parent": "inner", "transform": { "x": -15, "y": -10 }, "w": 60, "h": 60,
+        "fills": [{ "type": "solid", "color": "#16A34A" }] },
+      { "id": "purple", "type": "rect", "parent": "inner", "transform": { "x": 15, "y": 10 }, "w": 60, "h": 60,
+        "fills": [{ "type": "solid", "color": "#9333EA" }],
+        "strokes": [{ "type": "solid", "color": "#000000", "width": 3 }] }
+    ],
+    "animations": [{
+      "id": "pulse", "name": "pulse", "duration": 1, "loop": "loop",
+      "tracks": [
+        { "node": "inner", "prop": "opacity", "keys": [{ "t": 0, "v": 1 }, { "t": 0.5, "v": 0.3 }, { "t": 1, "v": 1 }] }
+      ]
+    }]
+  }]
+}

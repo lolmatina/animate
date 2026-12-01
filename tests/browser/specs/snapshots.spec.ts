@@ -91,9 +91,10 @@ for (const fixture of fixtures) {
         const c2d = PNG.sync.read(await render(page, { fixture: fixture.name, renderer: "canvas2d", ...frame }));
         const gl = PNG.sync.read(await render(page, { fixture: fixture.name, renderer: "webgl2", ...frame }));
         const diff = compare(c2d, gl);
-        // Anti-aliasing differs at edges only (milestone 3 measured at most
-        // 0.37% of pixels above 16/255 at 1x; edges are a smaller share at
-        // 2x). A wrong color or shape exceeds these by far.
+        // Anti-aliasing differs at edges only. How many pixels differ
+        // depends on how much edge a fixture has (up to 0.75% above 16/255
+        // in the compound-path fixture), so the rule counts differences away
+        // from edges, where a wrong color or shape shows.
         expect.soft(diff, `${slug(frame.animation)} at ${frame.time}s`).toEqual({
           ...diff,
           edgeOnly: true,
@@ -104,25 +105,55 @@ for (const fixture of fixtures) {
   });
 }
 
-/** Pixels whose largest channel difference exceeds 16/255. */
+/** Largest channel difference between pixel `i` of `a` and pixel `j` of `b`. */
+function channelDiff(a: PNG, i: number, b: PNG, j: number): number {
+  let d = 0;
+  for (let c = 0; c < 3; c++) d = Math.max(d, Math.abs(a.data[i * 4 + c]! - b.data[j * 4 + c]!));
+  return d;
+}
+
+/** True when a neighbor of pixel (x, y) differs from it by more than 24/255. */
+function isEdge(img: PNG, x: number, y: number): boolean {
+  const i = y * img.width + x;
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      const nx = Math.min(Math.max(x + dx, 0), img.width - 1);
+      const ny = Math.min(Math.max(y + dy, 0), img.height - 1);
+      if (channelDiff(img, i, img, ny * img.width + nx) > 24) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Pixels whose largest channel difference exceeds 16/255, overall and away
+ * from edges (an edge pixel has a neighbor more than 24/255 different, in
+ * either image).
+ */
 function compare(a: PNG, b: PNG) {
   if (a.width !== b.width || a.height !== b.height) {
     return { sizes: [a.width, a.height, b.width, b.height], edgeOnly: false };
   }
   let over = 0;
+  let overInside = 0;
   let sum = 0;
-  for (let i = 0; i < a.data.length; i += 4) {
-    let d = 0;
-    for (let c = 0; c < 3; c++) d = Math.max(d, Math.abs(a.data[i + c]! - b.data[i + c]!));
-    sum += d;
-    if (d > 16) over++;
+  for (let y = 0; y < a.height; y++) {
+    for (let x = 0; x < a.width; x++) {
+      const i = y * a.width + x;
+      const d = channelDiff(a, i, b, i);
+      sum += d;
+      if (d > 16) {
+        over++;
+        if (!isEdge(a, x, y) && !isEdge(b, x, y)) overInside++;
+      }
+    }
   }
-  const n = a.data.length / 4;
-  const percentOver16 = (100 * over) / n;
+  const n = a.width * a.height;
   const meanDiff = sum / n;
   return {
-    percentOver16: +percentOver16.toFixed(3),
+    percentOver16: +((100 * over) / n).toFixed(3),
+    nonEdgePixelsOver16: overInside,
     meanDiff: +meanDiff.toFixed(3),
-    edgeOnly: percentOver16 <= 0.5 && meanDiff <= 1,
+    edgeOnly: overInside <= 4 && meanDiff <= 1,
   };
 }

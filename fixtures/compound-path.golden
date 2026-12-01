@@ -1,0 +1,13 @@
+artboard compound-path "Compound path" 340.0000x120.0000 background=rgba(0.9451 0.9608 0.9765 1.0000)
+static
+    evenodd world=[1.0000 0.0000 0.0000 1.0000 50.0000 60.0000] opacity=1.0000
+      fill solid rgba(0.0549 0.6471 0.9137 1.0000)
+    nonzero-hole world=[1.0000 0.0000 0.0000 1.0000 130.0000 60.0000] opacity=1.0000
+      fill solid rgba(0.6588 0.3333 0.9686 1.0000)
+      stroke width=3.0000 cap=Butt join=Miter miter=4.0000 solid rgba(0.2314 0.0275 0.3922 1.0000)
+    nonzero-solid world=[1.0000 0.0000 0.0000 1.0000 210.0000 60.0000] opacity=1.0000
+      fill solid rgba(0.9569 0.2471 0.3686 1.0000)
+    mixed world=[1.0000 0.0000 0.0000 1.0000 290.0000 60.0000] opacity=1.0000
+      fill solid rgba(0.9922 0.9020 0.5412 1.0000)
+      stroke width=4.0000 cap=Round join=Round miter=4.0000 solid rgba(0.5725 0.2510 0.0549 1.0000)
+

@@ -19,9 +19,28 @@ pub struct Scene {
     /// Number of paints in each node's subtree, the node's own included.
     subtree_paints: Vec<u32>,
     background: PathId,
-    /// Open subtrees during a draw: (subtree end, uses a layer, opacity
-    /// inherited by children). Kept to avoid allocating per frame.
-    stack: Vec<(u32, bool, f32)>,
+    /// Open ranges during a draw. Kept to avoid allocating per frame.
+    stack: Vec<Open>,
+}
+
+/// A range opened during a draw: a node's subtree, or the siblings a clip
+/// node applies to.
+#[derive(Clone, Copy)]
+struct Open {
+    /// Exclusive end of the range.
+    end: u32,
+    kind: OpenKind,
+    /// Opacity inherited by the nodes in the range.
+    opacity: f32,
+    /// Device-space bounds of the clip in effect in the range (whole pixels).
+    clip: Rect,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum OpenKind {
+    Subtree,
+    Layer,
+    Clip,
 }
 
 impl Scene {
@@ -38,10 +57,12 @@ impl Scene {
 
         let mut subtree_paints = vec![0u32; n];
         // Children come after parents, so a reverse sweep sees every child
-        // before its parent.
+        // before its parent. Clip shapes are not painted.
         for i in (0..n).rev() {
             let range = nodes.paints[i];
-            subtree_paints[i] += range.fills + range.strokes;
+            if !nodes.clip[i] {
+                subtree_paints[i] += range.fills + range.strokes;
+            }
             if let Some(parent) = nodes.parent[i] {
                 subtree_paints[parent.index()] += subtree_paints[i];
             }
@@ -84,6 +105,9 @@ impl Scene {
     /// subtree has two or more paints is drawn into an offscreen layer and
     /// composited once. With fewer paints, multiplying the opacity into the
     /// paint gives the same result without a layer.
+    ///
+    /// Everything is clipped to the artboard bounds. A clip node is not
+    /// painted; it clips its later siblings (see [`animate_core::Nodes::clip`]).
     pub fn draw(
         &mut self,
         renderer: &mut impl Renderer,
@@ -98,6 +122,15 @@ impl Scene {
         let surface = Rect::new(0.0, 0.0, width as f32, height as f32);
 
         renderer.begin_frame(width, height);
+        let artboard_clip = Rect::new(0.0, 0.0, artboard.width, artboard.height)
+            .transform(view)
+            .round_out()
+            .intersect(&surface);
+        if artboard_clip.is_empty() {
+            renderer.end_frame();
+            return;
+        }
+        renderer.push_clip(self.background, view);
         if let Some(color) = artboard.background {
             let paint = Paint {
                 kind: PaintKind::Solid(color),
@@ -109,18 +142,38 @@ impl Scene {
         self.stack.clear();
         let mut i = 0;
         while i < nodes.len() {
-            while self
+            self.close(renderer, i as u32);
+            let node = NodeId(i as u32);
+            let (inherited, clip) = self
                 .stack
                 .last()
-                .is_some_and(|&(end, ..)| end as usize <= i)
-            {
-                if let Some((_, true, _)) = self.stack.pop() {
-                    renderer.pop_layer();
+                .map_or((1.0, artboard_clip), |open| (open.opacity, open.clip));
+
+            if nodes.clip[i] {
+                // Applies to the rest of the parent's subtree. Opacity and
+                // paints of the clip shape itself are ignored.
+                let end = nodes.clip_end(node);
+                let transform = *view * instance.world_transform(node);
+                let device = self.bounds[i]
+                    .map(|local| local.transform(&transform).round_out().intersect(&clip));
+                match (self.paths[i], device) {
+                    (Some(path), Some(device)) if !device.is_empty() => {
+                        renderer.push_clip(path, &transform);
+                        self.stack.push(Open {
+                            end,
+                            kind: OpenKind::Clip,
+                            opacity: inherited,
+                            clip: device,
+                        });
+                        i += 1;
+                    }
+                    // Clipped to nothing: skip everything it applies to.
+                    _ => i = end as usize,
                 }
+                continue;
             }
-            let node = NodeId(i as u32);
+
             let end = nodes.subtree_end[i];
-            let inherited = self.stack.last().map_or(1.0, |&(.., opacity)| opacity);
             let own = instance.prop(node, NodeProp::Opacity);
             let mut opacity = inherited * own;
             if opacity <= 0.0 {
@@ -128,15 +181,16 @@ impl Scene {
                 continue;
             }
 
-            let layer = own < 1.0 && self.subtree_paints[i] >= 2;
-            if layer {
+            let mut kind = OpenKind::Subtree;
+            if own < 1.0 && self.subtree_paints[i] >= 2 {
                 let bounds = self
                     .subtree_bounds(instance, view, i, end as usize)
-                    .map(|b| b.round_out().intersect(&surface));
+                    .map(|b| b.round_out().intersect(&clip));
                 match bounds {
                     Some(bounds) if !bounds.is_empty() => {
                         renderer.push_layer(bounds, opacity);
                         opacity = 1.0;
+                        kind = OpenKind::Layer;
                     }
                     // Nothing of this subtree is visible.
                     _ => {
@@ -160,15 +214,32 @@ impl Scene {
                     renderer.draw_path(path, &transform, paint, stops, opacity);
                 }
             }
-            self.stack.push((end, layer, opacity));
+            self.stack.push(Open {
+                end,
+                kind,
+                opacity,
+                clip,
+            });
             i += 1;
         }
-        while let Some((_, layer, _)) = self.stack.pop() {
-            if layer {
-                renderer.pop_layer();
-            }
-        }
+        self.close(renderer, u32::MAX);
+        renderer.pop_clip();
         renderer.end_frame();
+    }
+
+    /// Closes every open range that ends at or before node `i`.
+    fn close(&mut self, renderer: &mut impl Renderer, i: u32) {
+        while let Some(open) = self.stack.last() {
+            if open.end > i {
+                break;
+            }
+            match open.kind {
+                OpenKind::Subtree => {}
+                OpenKind::Layer => renderer.pop_layer(),
+                OpenKind::Clip => renderer.pop_clip(),
+            }
+            self.stack.pop();
+        }
     }
 
     /// Device-space bounds of everything drawn in nodes `start..end`.
@@ -185,7 +256,7 @@ impl Scene {
                 continue;
             };
             let range = self.artboard.nodes.paints[j];
-            if range.fills + range.strokes == 0 {
+            if range.fills + range.strokes == 0 || self.artboard.nodes.clip[j] {
                 continue;
             }
             let outset = instance.paints()[range.strokes()]

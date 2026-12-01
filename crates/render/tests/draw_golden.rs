@@ -2,7 +2,7 @@
 //!
 //! Every `fixtures/*.json` is drawn through a recording [`Renderer`] at the
 //! start, middle and end of each animation. The command stream (path data,
-//! transforms, paints, layers) is compared with `fixtures/<name>.draw.golden`.
+//! transforms, paints, layers, clips) is compared with `fixtures/<name>.draw.golden`.
 //!
 //! To accept changes, run `UPDATE_GOLDEN=1 cargo test -p animate-render --test draw_golden`
 //! and review the diff.
@@ -113,6 +113,25 @@ impl Renderer for Recorder {
 
     fn pop_layer(&mut self) {
         self.out.push_str("    pop_layer\n");
+    }
+
+    fn push_clip(&mut self, path: PathId, m: &Mat2D) {
+        writeln!(
+            self.out,
+            "    push_clip #{} [{} {} {} {} {} {}]",
+            path.0,
+            num(m.a),
+            num(m.b),
+            num(m.c),
+            num(m.d),
+            num(m.e),
+            num(m.f)
+        )
+        .unwrap();
+    }
+
+    fn pop_clip(&mut self) {
+        self.out.push_str("    pop_clip\n");
     }
 
     fn end_frame(&mut self) {

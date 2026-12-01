@@ -3,11 +3,18 @@
 //! - Paths are tessellated with `lyon` on first use and cached per path. The
 //!   tolerance follows the on-screen scale, and a mesh is rebuilt when the path
 //!   is drawn more than twice as large as it was tessellated for.
-//! - Strokes use the stencil buffer so overlapping stroke triangles blend
-//!   once, like Canvas2D: each stroke draw gets a fresh stencil reference and
-//!   only touches pixels not yet marked with it.
-//! - Layers draw into pooled multisampled surfaces, resolved with a blit and
-//!   composited as a textured quad.
+//! - The 8-bit stencil holds the clip depth in bits 0–6 and a stroke mark in
+//!   bit 7. Every draw only touches samples whose clip depth equals the
+//!   current one.
+//! - Clips: `push_clip` increments the depth inside the clip path's fill;
+//!   `pop_clip` resets every sample above the outer depth within the clip's
+//!   bounding box.
+//! - Strokes blend once where their triangles overlap, like Canvas2D: the
+//!   color pass only draws on unmarked samples and marks them, and a second,
+//!   color-less pass over the same mesh clears the marks.
+//! - Layers draw into pooled multisampled surfaces (each with its own
+//!   stencil, so clips inside a layer start at depth 0), resolved with a blit
+//!   and composited as a textured quad, clipped like any draw.
 
 mod ramp;
 mod shaders;
@@ -30,6 +37,13 @@ const MAX_SAMPLES: i32 = 4;
 /// Unit quad as a triangle strip: (0,0) (1,0) (0,1) (1,1).
 const UNIT_QUAD: [f32; 8] = [0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 1.0];
 
+/// Stencil bits holding the clip depth.
+const CLIP_BITS: u32 = 0x7F;
+/// Stencil bit marking samples the current stroke has drawn.
+const STROKE_BIT: u32 = 0x80;
+/// Deepest clip nesting per target. Deeper clips are ignored.
+const MAX_CLIP_DEPTH: u8 = 127;
+
 pub struct GlRenderer {
     gl: glow::Context,
     path_program: PathProgram,
@@ -41,10 +55,22 @@ pub struct GlRenderer {
     surfaces: Vec<Surface>,
     layers: Vec<Layer>,
     samples: i32,
+    /// Open clips, innermost last.
+    clips: Vec<Clip>,
+    /// Current clip depth of each target: the canvas, then each offscreen
+    /// layer surface in use.
+    clip_depths: Vec<u8>,
     width: u32,
     height: u32,
     frame: u64,
-    stencil_ref: u8,
+}
+
+struct Clip {
+    /// Device-pixel bounding box of the clip path, whole pixels, inside the
+    /// surface. Empty when the path fills nothing.
+    bounds: Rect,
+    /// False when the clip was too deep and is ignored.
+    applied: bool,
 }
 
 struct PathProgram {
@@ -153,10 +179,11 @@ impl GlRenderer {
                 surfaces: Vec::new(),
                 layers: Vec::new(),
                 samples,
+                clips: Vec::new(),
+                clip_depths: vec![0],
                 width: 1,
                 height: 1,
                 frame: 0,
-                stencil_ref: 0,
             })
         }
     }
@@ -202,31 +229,43 @@ impl GlRenderer {
         }
     }
 
-    /// Next stencil reference for a stroke. After 255 strokes, every target
-    /// in use is cleared to 0 and numbering restarts.
+    /// Clip depth of the current target.
+    fn clip_depth(&self) -> u8 {
+        *self.clip_depths.last().unwrap_or(&0)
+    }
+
+    /// Limits drawing to samples at the current clip depth, without changing
+    /// the stencil.
     ///
     /// # Safety
     /// The context must be current.
-    unsafe fn next_stencil_ref(&mut self) -> u8 {
-        if self.stencil_ref == u8::MAX {
-            let gl = &self.gl;
-            let depth = self.layers.iter().filter(|l| l.offscreen).count();
-            // SAFETY: forwarded from the caller.
-            unsafe {
-                gl.disable(glow::SCISSOR_TEST);
-                gl.clear_stencil(0);
-                gl.bind_framebuffer(glow::FRAMEBUFFER, None);
-                gl.clear(glow::STENCIL_BUFFER_BIT);
-                for surface in &self.surfaces[..depth] {
-                    gl.bind_framebuffer(glow::FRAMEBUFFER, Some(surface.msaa));
-                    gl.clear(glow::STENCIL_BUFFER_BIT);
-                }
-                self.bind_target();
-            }
-            self.stencil_ref = 0;
+    unsafe fn stencil_clip_only(&self) {
+        let gl = &self.gl;
+        // SAFETY: forwarded from the caller.
+        unsafe {
+            gl.enable(glow::STENCIL_TEST);
+            gl.stencil_mask(0);
+            gl.stencil_func(glow::EQUAL, i32::from(self.clip_depth()), CLIP_BITS);
+            gl.stencil_op(glow::KEEP, glow::KEEP, glow::KEEP);
         }
-        self.stencil_ref += 1;
-        self.stencil_ref
+    }
+
+    /// Sets the path program's matrix and resolution uniforms.
+    ///
+    /// # Safety
+    /// The context must be current and the path program in use.
+    unsafe fn set_matrix(&self, transform: &Mat2D) {
+        let gl = &self.gl;
+        let p = &self.path_program;
+        // SAFETY: forwarded from the caller.
+        unsafe {
+            gl.uniform_matrix_3_f32_slice(p.u_matrix.as_ref(), false, &transform.to_mat3());
+            gl.uniform_2_f32(
+                p.u_resolution.as_ref(),
+                self.width as f32,
+                self.height as f32,
+            );
+        }
     }
 
     /// Returns the mesh for drawing `paint` with `path` at `tolerance`,
@@ -361,7 +400,9 @@ impl Renderer for GlRenderer {
         self.height = height.max(1);
         self.frame += 1;
         self.layers.clear();
-        self.stencil_ref = 0;
+        self.clips.clear();
+        self.clip_depths.clear();
+        self.clip_depths.push(0);
         let gl = &self.gl;
         // SAFETY: see `GlRenderer::new`.
         unsafe {
@@ -389,13 +430,9 @@ impl Renderer for GlRenderer {
         if opacity <= 0.0 {
             return;
         }
-        let scale = (transform.a * transform.d - transform.b * transform.c)
-            .abs()
-            .sqrt();
-        if !(scale > 0.0 && scale.is_finite()) {
+        let Some(tolerance) = tolerance(transform) else {
             return;
-        }
-        let tolerance = (TOLERANCE_PX / scale).clamp(1e-4, 1e4);
+        };
         // SAFETY: see `GlRenderer::new`.
         unsafe {
             let Some(mesh) = self.mesh(path, paint, tolerance) else {
@@ -408,29 +445,28 @@ impl Renderer for GlRenderer {
             if !self.set_paint(paint, stops, opacity) {
                 return;
             }
-            let stencil = if paint.stroke.is_some() {
-                Some(self.next_stencil_ref())
-            } else {
-                None
-            };
+            self.set_matrix(transform);
+            let depth = i32::from(self.clip_depth());
             let gl = &self.gl;
-            let p = &self.path_program;
-            gl.uniform_matrix_3_f32_slice(p.u_matrix.as_ref(), false, &transform.to_mat3());
-            gl.uniform_2_f32(
-                p.u_resolution.as_ref(),
-                self.width as f32,
-                self.height as f32,
-            );
-            match stencil {
-                Some(reference) => {
-                    gl.enable(glow::STENCIL_TEST);
-                    gl.stencil_func(glow::NOTEQUAL, i32::from(reference), 0xFF);
-                    gl.stencil_op(glow::KEEP, glow::KEEP, glow::REPLACE);
-                }
-                None => gl.disable(glow::STENCIL_TEST),
-            }
             gl.bind_vertex_array(Some(mesh.vao));
+            if paint.stroke.is_none() {
+                self.stencil_clip_only();
+                gl.draw_elements(glow::TRIANGLES, mesh.count, glow::UNSIGNED_INT, 0);
+                return;
+            }
+            // Color pass: unmarked samples at the clip depth; marks them, so
+            // overlapping triangles of this stroke draw once.
+            gl.enable(glow::STENCIL_TEST);
+            gl.stencil_mask(STROKE_BIT);
+            gl.stencil_func(glow::EQUAL, depth, CLIP_BITS | STROKE_BIT);
+            gl.stencil_op(glow::KEEP, glow::KEEP, glow::INVERT);
             gl.draw_elements(glow::TRIANGLES, mesh.count, glow::UNSIGNED_INT, 0);
+            // Clearing pass: the same mesh unmarks exactly what was marked.
+            gl.color_mask(false, false, false, false);
+            gl.stencil_func(glow::EQUAL, STROKE_BIT as i32, STROKE_BIT);
+            gl.stencil_op(glow::KEEP, glow::KEEP, glow::ZERO);
+            gl.draw_elements(glow::TRIANGLES, mesh.count, glow::UNSIGNED_INT, 0);
+            gl.color_mask(true, true, true, true);
         }
     }
 
@@ -470,6 +506,9 @@ impl Renderer for GlRenderer {
             opacity,
             offscreen,
         });
+        if offscreen {
+            self.clip_depths.push(0);
+        }
         // SAFETY: see `GlRenderer::new`.
         unsafe {
             self.bind_target();
@@ -477,6 +516,8 @@ impl Renderer for GlRenderer {
                 let gl = &self.gl;
                 gl.clear_color(0.0, 0.0, 0.0, 0.0);
                 gl.clear_stencil(0);
+                // Clearing respects the stencil write mask.
+                gl.stencil_mask(0xFF);
                 gl.clear(glow::COLOR_BUFFER_BIT | glow::STENCIL_BUFFER_BIT);
             }
         }
@@ -492,6 +533,7 @@ impl Renderer for GlRenderer {
                 self.bind_target();
                 return;
             }
+            self.clip_depths.pop();
             let depth = self.layers.iter().filter(|l| l.offscreen).count();
             let surface = &self.surfaces[depth];
             let gl = &self.gl;
@@ -520,9 +562,9 @@ impl Renderer for GlRenderer {
             let texture = surface.texture;
 
             self.bind_target();
+            self.stencil_clip_only();
             let gl = &self.gl;
             let c = &self.composite_program;
-            gl.disable(glow::STENCIL_TEST);
             gl.use_program(Some(c.program));
             gl.uniform_4_f32(c.u_rect.as_ref(), b.min[0], b.min[1], b.max[0], b.max[1]);
             gl.uniform_2_f32(
@@ -538,10 +580,112 @@ impl Renderer for GlRenderer {
         }
     }
 
+    fn push_clip(&mut self, path: PathId, transform: &Mat2D) {
+        let depth = self.clip_depth();
+        if depth >= MAX_CLIP_DEPTH {
+            self.clips.push(Clip {
+                bounds: Rect::new(0.0, 0.0, 0.0, 0.0),
+                applied: false,
+            });
+            return;
+        }
+        let surface = Rect::new(0.0, 0.0, self.width as f32, self.height as f32);
+        let fill = Paint {
+            kind: PaintKind::Solid(animate_core::Color::TRANSPARENT),
+            stroke: None,
+        };
+        // A path that fills nothing (or cannot be drawn) still raises the
+        // depth, so everything inside the clip is hidden.
+        let mut bounds = Rect::new(0.0, 0.0, 0.0, 0.0);
+        // SAFETY: see `GlRenderer::new`.
+        unsafe {
+            let mesh = tolerance(transform).and_then(|t| self.mesh(path, &fill, t));
+            if let Some(mesh) = mesh.filter(|m| m.count > 0) {
+                if let Some(local) = self
+                    .paths
+                    .get(path.0 as usize)
+                    .and_then(Option::as_ref)
+                    .and_then(|p| p.data.bounds())
+                {
+                    bounds = local.transform(transform).round_out().intersect(&surface);
+                }
+                let gl = &self.gl;
+                gl.use_program(Some(self.path_program.program));
+                self.set_matrix(transform);
+                gl.color_mask(false, false, false, false);
+                gl.enable(glow::STENCIL_TEST);
+                gl.stencil_mask(CLIP_BITS);
+                gl.stencil_func(glow::EQUAL, i32::from(depth), CLIP_BITS);
+                gl.stencil_op(glow::KEEP, glow::KEEP, glow::INCR);
+                gl.bind_vertex_array(Some(mesh.vao));
+                gl.draw_elements(glow::TRIANGLES, mesh.count, glow::UNSIGNED_INT, 0);
+                gl.color_mask(true, true, true, true);
+            }
+        }
+        if let Some(d) = self.clip_depths.last_mut() {
+            *d = depth + 1;
+        }
+        self.clips.push(Clip {
+            bounds,
+            applied: true,
+        });
+    }
+
+    fn pop_clip(&mut self) {
+        let Some(clip) = self.clips.pop() else {
+            return;
+        };
+        if !clip.applied {
+            return;
+        }
+        let depth = self.clip_depth().saturating_sub(1);
+        if let Some(d) = self.clip_depths.last_mut() {
+            *d = depth;
+        }
+        let b = clip.bounds;
+        if b.is_empty() {
+            return;
+        }
+        // Every sample above `depth` lies inside the clip's bounding box:
+        // reset them with one quad instead of drawing the path again.
+        let quad = Mat2D {
+            a: b.width(),
+            b: 0.0,
+            c: 0.0,
+            d: b.height(),
+            e: b.min[0],
+            f: b.min[1],
+        };
+        // SAFETY: see `GlRenderer::new`.
+        unsafe {
+            let gl = &self.gl;
+            gl.use_program(Some(self.path_program.program));
+            self.set_matrix(&quad);
+            gl.color_mask(false, false, false, false);
+            gl.enable(glow::STENCIL_TEST);
+            gl.stencil_mask(CLIP_BITS);
+            // Passes where `depth < stencil depth`, writing `depth`.
+            gl.stencil_func(glow::LESS, i32::from(depth), CLIP_BITS);
+            gl.stencil_op(glow::KEEP, glow::KEEP, glow::REPLACE);
+            gl.bind_vertex_array(Some(self.quad.vao));
+            gl.draw_arrays(glow::TRIANGLE_STRIP, 0, 4);
+            gl.color_mask(true, true, true, true);
+        }
+    }
+
     fn end_frame(&mut self) {
         // SAFETY: see `GlRenderer::new`.
         unsafe { self.gl.bind_vertex_array(None) };
     }
+}
+
+/// Tessellation tolerance in local units for drawing with `transform`, or
+/// `None` when the transform collapses the path or is not finite.
+fn tolerance(transform: &Mat2D) -> Option<f32> {
+    let scale = (transform.a * transform.d - transform.b * transform.c)
+        .abs()
+        .sqrt();
+    (scale > 0.0 && scale.is_finite()).then(|| (TOLERANCE_PX / scale).clamp(1e-4, 1e4))
 }
 
 impl Drop for GlRenderer {

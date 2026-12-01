@@ -141,7 +141,7 @@ fn dump_state(out: &mut String, instance: &Instance) {
         let m = instance.world_transform(node);
         writeln!(
             out,
-            "    {} world=[{} {} {} {} {} {}] opacity={}",
+            "    {} world=[{} {} {} {} {} {}] opacity={}{}",
             artboard.nodes.ids[i],
             num(m.a),
             num(m.b),
@@ -149,7 +149,8 @@ fn dump_state(out: &mut String, instance: &Instance) {
             num(m.d),
             num(m.e),
             num(m.f),
-            num(instance.world_opacity(node))
+            num(instance.world_opacity(node)),
+            if artboard.nodes.clip[i] { " clip" } else { "" }
         )
         .unwrap();
         let range = artboard.nodes.paints[i];

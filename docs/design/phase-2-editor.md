@@ -1,6 +1,6 @@
 # Phase 2 design: Minimal editor
 
-Status: **draft for review**. No code yet. Goal of Phase 2 (from the README roadmap): draw and animate in a browser editor, and export files the Phase 1 runtime plays.
+Status: **approved; milestone 1 done** (section 10). Goal of Phase 2 (from the README roadmap): draw and animate in a browser editor, and export files the Phase 1 runtime plays.
 
 This doc records the hard-to-change decisions for Phase 2 and the milestones to implement them. Decisions marked **Agreed** were discussed one by one before the doc was written. Decisions marked **Proposed** are details that follow from them and are approved with the doc as a whole. As in Phase 1, when implementation changes a decision (sizes, timings), the change is recorded in the section it affects.
 
@@ -156,7 +156,7 @@ Format version stays **1** (Agreed: no bump before the first public release, Pha
 - A shape (`rect`, `ellipse`, `path`) with `"clip": true` is **not painted**. Its fill geometry (with its fill rule) clips its later siblings and their subtrees, up to the end of its parent's subtree. In pre-order that is one contiguous range: from the clip node's subtree end to the parent's subtree end.
 - Several clip siblings **intersect**: a later clip applies inside the earlier one (the Figma behavior).
 - The clip shape's transform is animatable like any node, so moving or scaling masks (reveals) work. Its paints are kept in the file (so turning clip off restores its look) but ignored while `clip` is set; its `opacity` is ignored.
-- Load errors (Proposed): `clip` on a `group`; clip nesting deeper than 7 (section 6.3).
+- Load errors: `clip` on a `group`; clips nested more than 64 deep (`animate_core::MAX_CLIP_DEPTH`; the renderers add one level for the artboard, and the GL backend supports 127, section 6.3).
 - SVG `clipPath` imports as a group whose first child is the clip shape (section 7.1).
 
 ### 6.2 Multi-contour paths — Agreed: `contours` replaces `vertices`/`closed`
@@ -182,10 +182,18 @@ fn push_clip(&mut self, path: PathId, transform: &Mat2D);
 fn pop_clip(&mut self);
 ```
 
-- **`Scene`**: when it reaches a clip node it calls `push_clip` and records the clip's end (the parent's subtree end) on its stack; it pops clips and layers in reverse order as ranges close. A layer pushed inside a clip has its bounds intersected with the clip's device bounds. Draw-command goldens gain `PushClip`/`PopClip`.
-- **WebGL2**: the 8-bit stencil is split. The top 3 bits hold the clip depth (up to 7 nested clips); the low 5 bits keep the per-stroke references, so a stencil clear of the low bits (with `stencilMask`) happens every 31 strokes instead of every 255. `push_clip` draws the clip's fill mesh where depth = d, writing d + 1; `pop_clip` draws it again, writing back d. Every draw and layer composite tests depth = current. Layer surfaces have their own stencil, starting at depth 0. The stress test must not get slower beyond its noise (it has no clips, so only the extra clears matter).
-- **Canvas2D**: `save()`, `setTransform`, `clip(path2d, fillRule)`, and `restore()` on pop. `restore()` invalidates the per-context state cache. Layer composites drawn inside a clip are clipped by the parent context, which is the right result.
-- **Size**: measured in milestone 1; expected well under 2 KB gzipped.
+- **`Scene`**: when it reaches a clip node it calls `push_clip` and records the clip's end (the parent's subtree end) on its stack; it pops clips and layers in reverse order as ranges close. A layer pushed inside a clip has its bounds intersected with the clip's device bounds. A clip that fills nothing (or whose bounds miss the current clip) skips the whole range it applies to. Draw-command goldens gain `push_clip`/`pop_clip`.
+- **WebGL2 — changed in milestone 1.** The proposed split (clip depth in 3 bits, per-stroke references in 5) cannot work: a stroke draw needs "clip depth equals d" **and** "not yet drawn by this stroke" in one stencil test, which one comparison cannot express with a reference that also has to be written. As implemented:
+  - Bits 0–6 hold the clip depth (up to 127 per target), bit 7 marks samples the current stroke has drawn.
+  - Fills and layer composites test `depth == d` and write nothing.
+  - `push_clip` draws the clip's fill mesh with color writes off, testing `depth == d` and incrementing (`INCR`, write mask 0x7F). `pop_clip` draws one quad over the clip's device bounding box, testing `d < depth` and writing `d` (`REPLACE`), so it never depends on re-tessellating the path.
+  - Strokes take two passes over the same mesh: the color pass tests `depth == d` with the mark clear and sets the mark (`INVERT` on bit 7), so overlapping triangles blend once; a color-less pass clears the marks again. This replaces Phase 1's per-stroke references and the stencil clear every 255 strokes.
+  - Layer surfaces have their own stencil, starting at depth 0.
+- **Canvas2D**: `save()`, `setTransform`, `clip(path2d, fillRule)`, and `restore()` on pop. The per-context state cache is saved and restored with them (style IDs are never reused for another value, so a restored ID is still valid). Layer composites drawn inside a clip are clipped by the parent context, which is the right result. A missing path clips with an empty `Path2D` (hides everything), like GL.
+- **Measured (milestone 1):**
+  - Size: runtime total 149.3 → 152.5 KB gzipped (+3.2 KB, above the "under 2 KB" estimate; it covers the loader's contour and clip validation, `Scene`, both backends and the bindings). The `editor` feature does not reach the runtime build (`cargo tree -e features`).
+  - Stress test, same machine and session, old and new wasm back to back (3 runs each): before median 2.9–3.0 ms, p95 3.9–4.0 ms; after median 2.9–3.0 ms, p95 4.0–4.1 ms. The artboard clip costs nothing measurable.
+  - Parity: every clip fixture differs between backends only at edges. Edge-dense fixtures exceed Phase 1's "≤ 0.5% of pixels above 16/255" rule (compound-path 0.75%), so the parity test now requires at most 4 pixels above 16/255 **away from edges** (an edge pixel has a neighbor more than 24/255 different in either image) and a mean difference of at most 1/255; it still reports the overall share.
 
 ### 6.4 Artboards clip their content — Agreed
 
@@ -196,7 +204,18 @@ fn pop_clip(&mut self);
 
 ### 6.5 Editor extension keys — Agreed (superset JSON, section 7.3)
 
-The format reserves the key `"editor"` at file, artboard, node and vertex level. The runtime ignores it (unknown keys are already ignored). With the `editor` feature, `animate-format` models it as typed optional structs.
+The format reserves the key `"editor"` at file, artboard, node and vertex level. The runtime ignores it (unknown keys are already ignored). With the `editor` feature, `animate-format` models it as typed optional structs (`animate_format::editor`), adds `Serialize` to every schema type, and adds `to_json(file, pretty)`, which leaves out every field at its default value.
+
+As implemented in milestone 1 (milestone 2 may add fields; unknown fields inside `"editor"` are ignored, so that needs no version bump):
+
+| Level | Fields |
+|---|---|
+| File | `view` (`x`, `y`, `zoom`), `activeArtboard`, `activeAnimation` |
+| Artboard | `x`, `y` (position on the canvas), `guides` (`axis`: `"x"` or `"y"`, `position`) |
+| Node | `hidden`, `locked`, `expanded` |
+| Vertex | `mode`: `"corner"`, `"mirrored"`, `"asymmetric"` or `"detached"` |
+
+The format crate's tests enable the feature through a dev-dependency on itself; a round-trip test writes and re-reads every fixture.
 
 ## 7. SVG import, export and persistence
 
@@ -264,14 +283,14 @@ The benchmark document is generated by a script (checked in), not hand-written.
 
 - **WebGL context loss** stays unhandled (Phase 1 §9, left for later by decision). The editor keeps one context open for hours, so this is a real risk there; it shows a reload message, and autosave limits the damage.
 - **`usvg` size** in the editor wasm is unknown until milestone 8.
-- **Stencil split** (section 6.3) cuts stroke references from 255 to 31 between clears; to measure in milestone 1 against the stress test.
+- **GL strokes draw their mesh twice** (section 6.3, milestone 1). The stress test uses Canvas2D, so this is not measured yet; the milestone 9 editor benchmarks run on WebGL2 and will show it.
 - The Phase 1 open items (Chrome's intermittent blit warning, Linux baselines, stress p95) are unchanged.
 
 ## 10. Milestones
 
 Each milestone ends with all CI checks green and a visual check in the browser (CLAUDE.md working notes).
 
-1. **Format: clips and contours.** `contours` and `clip` in `animate-format` and the `animate-core` loader; multi-contour `build_path`; `Renderer::push_clip`/`pop_clip` in `Scene`, GL and Canvas2D; artboard clipping in `Scene` (section 6.4); fixtures, goldens, Windows snapshots, parity; `editor` feature with `Serialize` and extension keys. Measure runtime size and stress test.
+1. ✅ **Format: clips and contours.** `contours` and `clip` in `animate-format` and the `animate-core` loader; multi-contour `build_path`; `Renderer::push_clip`/`pop_clip` in `Scene`, GL and Canvas2D; artboard clipping in `Scene` (section 6.4); fixtures, goldens, Windows snapshots, parity; `editor` feature with `Serialize` and extension keys. Measured runtime size and stress test (section 6.3).
 2. **Editor core (native).** `animate-editor` document, ops, transactions, history, selection, projection, open/save/export serialization; randomized undo test; projection-equivalence tests over all fixtures. No UI.
 3. **App shell and viewport.** `apps/editor` scaffold (Vite, React, Tailwind, shadcn, FSD + Steiger), `editor-wasm` bindings and change-set store, WebGL2 infinite canvas with all artboards, pan/zoom, overlay, select/move/resize/rotate and marquee, layers panel, inspector (transform, opacity, fills, strokes, gradients), artboard list, undo/redo, core shortcuts.
 4. **Persistence and export.** ProjectStore with IndexedDB autosave, home page, open/save with File System Access and fallbacks, `.anim` export with load check.

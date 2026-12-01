@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "artboards": [{
+    "id": "artboard-overflow", "name": "Artboard overflow", "width": 200, "height": 100, "background": "#ECFDF5",
+    "nodes": [
+      { "id": "tall", "type": "rect", "transform": { "x": 150, "y": 50 }, "w": 20, "h": 180,
+        "fills": [{ "type": "solid", "color": "#64748B" }] },
+      { "id": "corner", "type": "ellipse", "transform": { "y": 100 }, "w": 70, "h": 70,
+        "fills": [{ "type": "solid", "color": "#FB923C" }],
+        "strokes": [{ "type": "solid", "color": "#7C2D12", "width": 6 }] },
+      { "id": "slider", "type": "rect", "transform": { "x": -30, "y": 40 }, "w": 80, "h": 40, "r": 8,
+        "fills": [{ "type": "solid", "color": "#10B981" }],
+        "strokes": [{ "type": "solid", "color": "#064E3B", "width": 4 }] }
+    ],
+    "animations": [{
+      "id": "slide", "name": "slide", "duration": 2, "loop": "loop",
+      "tracks": [
+        { "node": "slider", "prop": "x", "keys": [{ "t": 0, "v": -30 }, { "t": 2, "v": 230 }] }
+      ]
+    }]
+  }]
+}

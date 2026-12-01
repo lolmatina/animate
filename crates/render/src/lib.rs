@@ -70,5 +70,14 @@ pub trait Renderer {
     /// given to [`Renderer::push_layer`].
     fn pop_layer(&mut self);
 
+    /// Intersects the clip with the fill area of `path` (using its fill rule)
+    /// mapped to device pixels with `transform`, until the matching
+    /// [`Renderer::pop_clip`]. Clips and layers nest in any order as long as
+    /// they are properly bracketed; a layer composite is clipped by the clips
+    /// pushed before the layer. A path that fills nothing hides everything.
+    fn push_clip(&mut self, path: PathId, transform: &Mat2D);
+
+    fn pop_clip(&mut self);
+
     fn end_frame(&mut self);
 }
