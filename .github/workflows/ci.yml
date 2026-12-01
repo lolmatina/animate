@@ -47,3 +47,44 @@ jobs:
       - run: pnpm size
       - run: pnpm typecheck
       - run: pnpm --filter @ani-mate/playground build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: runtime-wasm
+          path: packages/runtime/wasm
+          retention-days: 3
+
+  browser:
+    name: Browser (pixel snapshots, stress test)
+    needs: web
+    runs-on: ubuntu-latest
+    # The same image produced the Linux baselines, so the renderer matches.
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.1-noble
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: runtime-wasm
+          path: packages/runtime/wasm
+      - id: build
+        run: pnpm --filter @ani-mate/browser-tests build
+      - name: Pixel snapshots (both backends)
+        run: pnpm --filter @ani-mate/browser-tests exec playwright test --project=snapshots
+      - name: Stress test (50 instances; fails above 8 ms median or p95)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: pnpm --filter @ani-mate/browser-tests exec playwright test --project=stress --no-deps
+      - uses: actions/upload-artifact@v4
+        if: ${{ failure() }}
+        with:
+          name: browser-test-results
+          path: |
+            tests/browser/test-results
+            tests/browser/playwright-report
+          retention-days: 7

@@ -5,7 +5,8 @@ Context for Claude Code sessions. [README.md](README.md) holds the vision, featu
 ## Status
 
 - **Phase 0 (Foundations): done.** Workspace scaffold, WASM + WebGL2 prototype, size check, and CI all pass on GitHub.
-- **Phase 1 (Runtime): in progress.** Design: [docs/design/phase-1-runtime.md](docs/design/phase-1-runtime.md) (approved). Milestones 1 (format + evaluation), 2 (geometry, `Renderer` trait, WebGL2), 3 (Canvas2D backend), 4 (runtime API and scheduler) and 5 (`<ani-mate>` element) are done; next is milestone 6 (pixel snapshots, 50-instance stress test, CI wiring, then README roadmap Status; design doc §7, §8). Open items are in the design doc's section 9.
+- **Phase 1 (Runtime): done.** Design: [docs/design/phase-1-runtime.md](docs/design/phase-1-runtime.md). All six milestones are done: format + evaluation, geometry + `Renderer` + WebGL2, Canvas2D, runtime API + scheduler, `<ani-mate>`, and pixel snapshots + stress test. Open items, including the deferred Linux snapshot baselines and the p95 above the strict 4 ms budget, are in the design doc's section 9.
+- **Phase 2 (Minimal editor): not started.** It begins with its design doc, which needs the user's review before any code.
 
 What exists now:
 
@@ -23,8 +24,10 @@ What exists now:
 | `packages/element` (`@ani-mate/element`) | `<ani-mate>` (`AniMateElement`): attributes mirrored as properties, `autoplay` on unless `"false"`, live `fit`/`alignment`/`animation`, batched reloads into a fresh canvas swapped in when ready, deferred destroy on disconnect (moves keep playing), `:host` aspect ratio from the artboard, `load`/`error`/`complete`/`loop` events. Importing registers it (guarded, SSR-safe). |
 | `packages/react`, `apps/editor` | `package.json` stubs only. |
 | `apps/playground` | Two Vite pages (`vite.config.ts` lists both for the build). `index.html` uses `AniMate.load`, with fixture, animation, renderer, fit and alignment pickers (URL hash `#fixture` or `#fixture/webgl2`; Canvas2D by default; each load uses a fresh canvas) and an FPS/tick-time HUD fed by `onTick`. `elements.html` shows one `<ani-mate>` per fixture, with live renderer and fit pickers. |
+| `tests/browser` (`@ani-mate/browser-tests`) | Playwright against a production build of two test pages (`vite preview`). Project `snapshots`: every fixture animation at start/middle/end with both backends against per-OS baselines in `specs/__screenshots__` (only `-win32` committed; CI skips the comparison for an OS without baselines), plus a Canvas2D-vs-WebGL2 edge-only parity test. Project `stress`: 50 Canvas2D instances (`stress/fades.json` + looping fixtures), fails if the median or p95 tick exceeds 8 ms, warns locally above 4 ms; default headless flags (not SwiftShader). |
+| `crates/core/examples/bench.rs` | Native evaluation benchmark of the stress mix (local only): `cargo run --release -p animate-core --example bench`. |
 | `scripts/check-size.mjs` | Fails if gzipped `runtime_bg.wasm` + `runtime.js` exceed 200 KB (raised from 150 KB in Phase 1 to fit `lyon` and the serde loader). Current total: about 149 KB. |
-| `.github/workflows/ci.yml` | `rust` job (fmt, clippy native + wasm32, test) and `web` job (wasm build, size, typecheck, playground build). |
+| `.github/workflows/ci.yml` | `rust` job (fmt, clippy native + wasm32, test), `web` job (wasm build, size, typecheck, playground build; uploads the wasm), and `browser` job (in `mcr.microsoft.com/playwright:v1.65.1-noble`: snapshots, then the stress test as its own step; uploads results on failure). |
 
 ## Workflow rules
 
@@ -46,6 +49,8 @@ cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
 cargo clippy -p animate-runtime-wasm -p animate-render-canvas2d -p animate-editor-wasm --target wasm32-unknown-unknown -- -D warnings
 cargo test --workspace
+pnpm --filter @ani-mate/browser-tests test         # snapshots + stress (after build:wasm)
+pnpm --filter @ani-mate/browser-tests test:update  # rewrite this OS's snapshot baselines
 ```
 
 Run all of the above checks before saying work is done. CI runs the same ones.
@@ -71,6 +76,7 @@ Run all of the above checks before saying work is done. CI runs the same ones.
 
 - **The design doc is the source of truth** for Phase 1: decisions (section per topic), milestones (section 8) and open items (section 9). Read the sections for the milestone you work on before starting. When implementation changes a decision, record it in the doc's section (as done for the serde and lyon sizes and the 200 KB budget).
 - **Decisions are the user's.** When a measurement contradicts the doc (sizes, performance), stop and present options with numbers; don't switch approach silently.
+- **Snapshot baselines:** after an intended rendering change, run `test:update` and look at the changed PNGs before committing (`git diff --stat` lists them; open a few). The Linux set does not exist yet; see design doc §9 for how to make it with Docker.
 - **Golden files:** `cargo test` compares against `fixtures/*.golden` (evaluation) and `fixtures/*.draw.golden` (draw commands). After an intended change, regenerate with `UPDATE_GOLDEN=1` (PowerShell: `$env:UPDATE_GOLDEN=1; cargo test -p animate-core -p animate-render; Remove-Item Env:UPDATE_GOLDEN`) and check the diff by hand.
 - **Measuring the size of a dependency** before adopting it: add a temporary `size_probe.rs` export to `runtime-wasm` that exercises it, `pnpm build:wasm`, `node scripts/check-size.mjs`, then revert (including `Cargo.lock`).
 - **Visual checks in a browser** (rendering changes are not done until seen): start `pnpm dev`, wait for `http://[::1]:5173/` (Vite listens on IPv6 localhost), then drive headless Chromium with Playwright from a scratch folder (`npm i playwright pngjs`; the Chromium build is already installed). Launch with `--use-angle=swiftshader --enable-unsafe-swiftshader --ignore-gpu-blocklist`. The playground selects a fixture and backend with the URL hash (`/#group-opacity`, `/#group-opacity/webgl2`); change the hash and `reload()`. To compare backends at the same animation time, use `page.clock.install()` then `pauseAt()` **before** `goto` (an installed clock keeps running otherwise, so load time leaks into the animation), wait in real time (poll from Node; in-page polling is frozen with the clock) until `#animation` has options, then `clock.runFor(ms)`; compare canvas2d against webgl2 per pixel (only edge pixels should differ). Screenshot each fixture and look at it; for exact checks, decode the PNG and compare pixels with hand-computed colors (artboard-to-canvas mapping is contain-fit and centered). Collect `console` warnings. Stop the dev server afterwards by killing the process listening on port 5173.

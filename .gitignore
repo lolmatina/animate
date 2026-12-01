@@ -13,3 +13,7 @@ packages/runtime/wasm/
 .DS_Store
 Thumbs.db
 *.log
+
+# Playwright output
+test-results/
+playwright-report/

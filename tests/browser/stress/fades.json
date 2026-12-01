@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "artboards": [{
+    "id": "fades", "name": "Fades", "width": 100, "height": 100,
+    "nodes": [
+      { "id": "a", "type": "group", "transform": { "x": 30, "y": 30 } },
+      { "id": "a1", "type": "ellipse", "parent": "a", "w": 30, "h": 30, "transform": { "x": -6 },
+        "fills": [{ "type": "solid", "color": "#EF4444" }] },
+      { "id": "a2", "type": "rect", "parent": "a", "w": 24, "h": 24, "transform": { "x": 6 },
+        "fills": [{ "type": "solid", "color": "#3B82F6" }],
+        "strokes": [{ "type": "solid", "color": "#1E3A8A", "width": 2 }] },
+      { "id": "b", "type": "group", "transform": { "x": 70, "y": 30 } },
+      { "id": "b1", "type": "rect", "parent": "b", "w": 30, "h": 30, "r": 6,
+        "fills": [{ "type": "linear", "start": [-15, 0], "end": [15, 0],
+          "stops": [{ "offset": 0, "color": "#22C55E" }, { "offset": 1, "color": "#14B8A6" }] }] },
+      { "id": "b2", "type": "ellipse", "parent": "b", "w": 12, "h": 12,
+        "fills": [{ "type": "solid", "color": "#FFFFFF" }] },
+      { "id": "c", "type": "group", "transform": { "x": 30, "y": 70 } },
+      { "id": "c1", "type": "ellipse", "parent": "c", "w": 32, "h": 20,
+        "fills": [{ "type": "radial", "center": [0, 0], "radius": 16,
+          "stops": [{ "offset": 0, "color": "#FACC15" }, { "offset": 1, "color": "#F97316" }] }] },
+      { "id": "c2", "type": "rect", "parent": "c", "w": 10, "h": 26,
+        "fills": [{ "type": "solid", "color": "#7C3AED" }] },
+      { "id": "d", "type": "group", "transform": { "x": 70, "y": 70 } },
+      { "id": "d1", "type": "rect", "parent": "d", "w": 28, "h": 28,
+        "fills": [{ "type": "solid", "color": "#EC4899" }] },
+      { "id": "dInner", "type": "group", "parent": "d" },
+      { "id": "d2", "type": "ellipse", "parent": "dInner", "w": 14, "h": 14,
+        "fills": [{ "type": "solid", "color": "#0EA5E9" }] },
+      { "id": "d3", "type": "ellipse", "parent": "dInner", "w": 6, "h": 6, "transform": { "x": 4 },
+        "fills": [{ "type": "solid", "color": "#F8FAFC" }] }
+    ],
+    "animations": [{
+      "id": "fade", "name": "fade", "duration": 1, "loop": "pingPong",
+      "tracks": [
+        { "node": "a", "prop": "opacity", "keys": [{ "t": 0, "v": 1 }, { "t": 1, "v": 0.2 }] },
+        { "node": "b", "prop": "opacity", "keys": [{ "t": 0, "v": 0.3, "ease": [0.4, 0, 0.2, 1] }, { "t": 1, "v": 0.9 }] },
+        { "node": "c", "prop": "opacity", "keys": [{ "t": 0, "v": 0.6 }, { "t": 1, "v": 0.1 }] },
+        { "node": "d", "prop": "opacity", "keys": [{ "t": 0, "v": 0.8 }, { "t": 1, "v": 0.4 }] },
+        { "node": "dInner", "prop": "opacity", "keys": [{ "t": 0, "v": 0.5 }, { "t": 1, "v": 0.95 }] },
+        { "node": "d", "prop": "rotation", "keys": [{ "t": 0, "v": 0 }, { "t": 1, "v": 90 }] },
+        { "node": "a", "prop": "scaleX", "keys": [{ "t": 0, "v": 1 }, { "t": 1, "v": 1.2 }] }
+      ]
+    }]
+  }]
+}
