@@ -60,7 +60,8 @@ jobs:
     # The same image produced the Linux baselines, so the renderer matches.
     container:
       image: mcr.microsoft.com/playwright:v1.65.1-noble
-      options: --ipc=host
+      # --init reaps killed processes (no zombies between Playwright runs).
+      options: --ipc=host --init
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4

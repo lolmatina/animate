@@ -47,13 +47,13 @@ export default defineConfig({
     // Per-OS baselines: only rounding-level noise is tolerated.
     toHaveScreenshot: { threshold: 0.05, maxDiffPixels: 0, animations: "allow" },
   },
-  // `vite` directly (on PATH via `pnpm test` / `pnpm exec`), so Playwright
-  // owns the server process; behind a `pnpm exec` wrapper the server
-  // outlived Playwright on Linux. Always reuse a running server: CI runs the
-  // two projects as separate invocations against the same build, and Vite
-  // refuses a second preview server for the same project.
+  // CI runs the two projects as separate invocations against the same build.
+  // Always reuse a server that is still serving. `--bypass-lock`: Vite 8
+  // refuses to start while its lock names a process that looks alive, and a
+  // killed server from the previous invocation can linger as a zombie in a
+  // container, so the lock goes stale (`--strictPort` still guards the port).
   webServer: {
-    command: `vite preview --port ${port} --strictPort`,
+    command: `vite preview --port ${port} --strictPort --bypass-lock`,
     url: `http://localhost:${port}/snapshot.html`,
     reuseExistingServer: true,
   },
