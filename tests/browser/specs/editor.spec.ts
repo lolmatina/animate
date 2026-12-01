@@ -13,7 +13,7 @@ interface View {
   zoom: number;
 }
 
-const canvas = (page: Page) => page.locator("[data-testid=viewport] canvas");
+const canvas = (page: Page) => page.locator("[data-testid=viewport] canvas:not([data-ruler])");
 
 /** Page coordinates of a canvas point (artboard at the origin). */
 async function toPage(page: Page, x: number, y: number): Promise<[number, number]> {

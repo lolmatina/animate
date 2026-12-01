@@ -138,7 +138,7 @@ fn step(editor: &mut Editor, (kind, a, b, x): Step) -> Option<bool> {
         .flat_map(|&k| editor.doc().artboard(k).unwrap().animations.clone())
         .collect();
     let before = editor.save();
-    let result = match kind % 13 {
+    let result = match kind % 14 {
         0 => {
             let artboard = pick(&artboards, a)?;
             let groups: Vec<NodeKey> = editor
@@ -278,6 +278,39 @@ fn step(editor: &mut Editor, (kind, a, b, x): Step) -> Option<bool> {
             }
             Ok(())
         }
+        13 => {
+            let (Some(first), Some(second)) = (pick(&nodes, a), pick(&nodes, b)) else {
+                return None;
+            };
+            let pair = [first, second];
+            match b % 6 {
+                0 => editor.apply("Group", |tx| tx.group(&pair).map(drop)),
+                1 => editor.apply("Ungroup", |tx| tx.ungroup(&[first]).map(drop)),
+                2 => editor.apply("Clip", |tx| tx.toggle_clip(&pair)),
+                3 => editor.apply("Clip", |tx| tx.toggle_clip(&[first])),
+                4 => editor.apply("Convert", |tx| tx.convert_to_path(&[first])),
+                _ => {
+                    let modes = [
+                        HandleMode::Corner,
+                        HandleMode::Mirrored,
+                        HandleMode::Asymmetric,
+                        HandleMode::Detached,
+                    ];
+                    let mode = modes[(a % 4) as usize];
+                    editor.apply("Mode", |tx| {
+                        let contours = tx.contours(first)?;
+                        let refs: Vec<VertexRef> = contours
+                            .iter()
+                            .enumerate()
+                            .flat_map(|(c, k)| {
+                                (0..k.vertices.len()).map(move |i| VertexRef::new(c, i))
+                            })
+                            .collect();
+                        tx.set_vertex_mode(first, &refs, mode)
+                    })
+                }
+            }
+        }
         _ => {
             let artboard = pick(&artboards, a)?;
             let own = editor.doc().artboard(artboard).unwrap().animations.clone();
@@ -305,9 +338,9 @@ fn steps_mostly_succeed() {
         seed ^= seed << 17;
         seed
     };
-    let mut tally = [(0u32, 0u32); 13];
+    let mut tally = [(0u32, 0u32); 14];
     for _ in 0..3000 {
-        let kind = (next() % 13) as u8;
+        let kind = (next() % 14) as u8;
         let s = (
             kind,
             next() as u32,
@@ -325,7 +358,11 @@ fn steps_mostly_succeed() {
         assert!(*ran >= 30, "step {kind} ran {ran} times");
         // Keys on random properties and moves under random parents are
         // refused often by design; everything else should mostly work.
-        let floor = if [2, 5].contains(&kind) { 0.15 } else { 0.5 };
+        let floor = if [2, 5, 13].contains(&kind) {
+            0.15
+        } else {
+            0.5
+        };
         assert!(
             *ok as f32 >= floor * *ran as f32,
             "step {kind}: {ok} of {ran} succeeded ({tally:?})"
@@ -338,7 +375,7 @@ proptest! {
 
     #[test]
     fn undo_and_redo_everything(
-        steps in prop::collection::vec((0u8..13, any::<u32>(), any::<u32>(), 0f32..1.0), 1..60)
+        steps in prop::collection::vec((0u8..14, any::<u32>(), any::<u32>(), 0f32..1.0), 1..60)
     ) {
         let mut editor = Editor::open(TWO_SHAPES).unwrap();
         let opened = editor.save();

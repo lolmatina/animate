@@ -20,7 +20,7 @@ test.beforeEach(async ({ page }) => {
 async function newProject(page: Page, fixture: string) {
   await page.goto(`${EDITOR}projects/new?fixture=${fixture}`);
   await expect(page).toHaveURL(/\/projects\/[0-9a-f-]{36}$/);
-  await expect(page.locator("[data-testid=viewport] canvas")).toBeVisible();
+  await expect(page.locator("[data-testid=viewport] canvas:not([data-ruler])")).toBeVisible();
 }
 
 const inspectorX = (page: Page) => page.getByTestId("inspector").getByLabel("X", { exact: true });

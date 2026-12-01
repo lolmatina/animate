@@ -1,9 +1,11 @@
-import { Hand, Maximize, Minus, MousePointer2, Plus } from "lucide-react";
+import { Circle, Hand, Maximize, Minus, MousePointer2, PenTool, Plus, Square } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { useView } from "@/entities/project";
+import { ObjectMenu } from "@/features/edit-structure";
 import { ProjectNameField } from "@/features/manage-projects";
 import { UndoRedoButtons } from "@/features/undo-redo";
+import { ViewMenu } from "@/features/view-options";
 import { useEngine, type Tool } from "@/shared/engine";
 import {
   Button,
@@ -20,6 +22,9 @@ import { FileMenu } from "./file-menu";
 const TOOLS: { tool: Tool; label: string; key: string; Icon: typeof Hand }[] = [
   { tool: "select", label: "Select", key: "V", Icon: MousePointer2 },
   { tool: "hand", label: "Hand", key: "H", Icon: Hand },
+  { tool: "rect", label: "Rectangle", key: "R", Icon: Square },
+  { tool: "ellipse", label: "Ellipse", key: "O", Icon: Circle },
+  { tool: "pen", label: "Pen", key: "P", Icon: PenTool },
 ];
 
 function IconButton({
@@ -55,6 +60,8 @@ export function Toolbar({ project }: { project: ToolbarProject }) {
   return (
     <header className="relative flex h-11 shrink-0 items-center gap-2 border-b px-2">
       <FileMenu projectId={project.id} projectName={project.name} />
+      <ObjectMenu />
+      <ViewMenu />
       <Separator orientation="vertical" className="h-5!" />
       <ToggleGroup
         type="single"

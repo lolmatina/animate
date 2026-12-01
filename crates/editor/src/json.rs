@@ -15,7 +15,6 @@ use crate::{
     editor::invalid,
     io::{self, ARTBOARD_GAP},
     model::*,
-    workspace::Tool,
 };
 
 type Result<T, E = EditError> = std::result::Result<T, E>;
@@ -78,6 +77,45 @@ pub enum Command {
         #[serde(default)]
         artboard: Option<String>,
     },
+    /// Groups the nodes and selects the group.
+    Group {
+        nodes: Vec<String>,
+    },
+    /// Ungroups the groups among the nodes and selects their children.
+    Ungroup {
+        nodes: Vec<String>,
+    },
+    /// Several nodes: grouped with the bottom-most as the clip. One shape:
+    /// clips its later siblings.
+    MakeClip {
+        nodes: Vec<String>,
+    },
+    /// Turns off the clip of clip shapes, or of the clip starting a group.
+    ReleaseClip {
+        nodes: Vec<String>,
+    },
+    /// Release when the nodes hold a clip, else make one.
+    ToggleClip {
+        nodes: Vec<String>,
+    },
+    /// Rects and ellipses become paths with the same curves.
+    ConvertToPath {
+        nodes: Vec<String>,
+    },
+    /// Sets the handle mode of path vertices (`[contour, index]` pairs).
+    SetVertexMode {
+        node: String,
+        vertices: Vec<[usize; 2]>,
+        mode: HandleMode,
+    },
+    /// Moves a path vertex (path space).
+    SetVertex {
+        node: String,
+        contour: usize,
+        index: usize,
+        x: f32,
+        y: f32,
+    },
 }
 
 impl Command {
@@ -90,6 +128,14 @@ impl Command {
             Self::AddArtboard { .. } => "Add artboard",
             Self::DeleteArtboard { .. } => "Delete artboard",
             Self::Select { .. } => "Select",
+            Self::Group { .. } => "Group",
+            Self::Ungroup { .. } => "Ungroup",
+            Self::MakeClip { .. } => "Make clip",
+            Self::ReleaseClip { .. } => "Release clip",
+            Self::ToggleClip { .. } => "Clip",
+            Self::ConvertToPath { .. } => "Convert to path",
+            Self::SetVertexMode { .. } => "Change point",
+            Self::SetVertex { .. } => "Move point",
         }
     }
 }
@@ -119,6 +165,8 @@ pub struct NodePatch {
     pub strokes: Option<Vec<f::Paint>>,
     pub hidden: Option<bool>,
     pub locked: Option<bool>,
+    /// Paths.
+    pub fill_rule: Option<FillRule>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -132,6 +180,8 @@ pub struct ArtboardPatch {
     pub background: Option<Option<String>>,
     pub x: Option<f32>,
     pub y: Option<f32>,
+    /// The artboard's guides (artboard coordinates).
+    pub guides: Option<Vec<Guide>>,
 }
 
 /// Parses a command array.
@@ -178,6 +228,12 @@ fn patched_node(data: &NodeData, patch: &NodePatch) -> Result<NodeData> {
             }
         }
     }
+    if let Some(rule) = patch.fill_rule {
+        match &mut out.geometry {
+            Geometry::Path { fill_rule, .. } => *fill_rule = rule,
+            _ => return invalid("only paths have a fill rule"),
+        }
+    }
     let paints = |list: &[f::Paint], stroke: bool| {
         list.iter()
             .map(|p| io::paint_from_format(p, stroke))
@@ -213,6 +269,9 @@ fn patched_artboard(data: &ArtboardData, patch: &ArtboardPatch) -> Result<Artboa
     }
     out.position[0] = patch.x.unwrap_or(out.position[0]);
     out.position[1] = patch.y.unwrap_or(out.position[1]);
+    if let Some(guides) = &patch.guides {
+        out.guides.clone_from(guides);
+    }
     Ok(out)
 }
 
@@ -285,11 +344,44 @@ pub fn run(tx: &mut Tx, command: &Command) -> Result<()> {
             tx.selection = Selection {
                 nodes: nodes.iter().map(|n| parse_key(n)).collect::<Result<_>>()?,
                 artboard: artboard.as_deref().map(parse_key).transpose()?,
-                keys: Vec::new(),
+                ..Selection::default()
             };
             Ok(())
         }
+        Command::Group { nodes } => tx.group(&parse_keys(nodes)?).map(drop),
+        Command::Ungroup { nodes } => tx.ungroup(&parse_keys(nodes)?).map(drop),
+        Command::MakeClip { nodes } => tx.make_clip(&parse_keys(nodes)?),
+        Command::ReleaseClip { nodes } => tx.release_clip(&parse_keys(nodes)?),
+        Command::ToggleClip { nodes } => tx.toggle_clip(&parse_keys(nodes)?),
+        Command::ConvertToPath { nodes } => tx.convert_to_path(&parse_keys(nodes)?),
+        Command::SetVertexMode {
+            node,
+            vertices,
+            mode,
+        } => {
+            let refs: Vec<VertexRef> = vertices
+                .iter()
+                .map(|&[c, i]| VertexRef::new(c, i))
+                .collect();
+            tx.set_vertex_mode(parse_key(node)?, &refs, *mode)
+        }
+        Command::SetVertex {
+            node,
+            contour,
+            index,
+            x,
+            y,
+        } => {
+            if !(x.is_finite() && y.is_finite()) {
+                return invalid("vertex is out of range");
+            }
+            tx.set_vertex_position(parse_key(node)?, VertexRef::new(*contour, *index), [*x, *y])
+        }
     }
+}
+
+fn parse_keys(nodes: &[String]) -> Result<Vec<NodeKey>> {
+    nodes.iter().map(|n| parse_key(n)).collect()
 }
 
 // ---- Queries ----
@@ -351,6 +443,10 @@ struct NodeInfo {
     hidden: bool,
     locked: bool,
     clip: bool,
+    /// A group whose first child is a clip.
+    clip_group: bool,
+    /// Paths only.
+    fill_rule: Option<FillRule>,
 }
 
 #[derive(Serialize)]
@@ -378,6 +474,27 @@ struct ViewInfo {
     y: f32,
     zoom: f32,
     tool: &'static str,
+    /// Path edit mode is on.
+    editing: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct VertexInfo {
+    contour: usize,
+    index: usize,
+    x: f32,
+    y: f32,
+    mode: HandleMode,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PathSelectionInfo {
+    node: String,
+    editing: bool,
+    /// The selected vertices (path edit mode).
+    vertices: Vec<VertexInfo>,
 }
 
 #[derive(Serialize)]
@@ -569,6 +686,15 @@ impl Workspace {
             hidden: d.hidden,
             locked: d.locked,
             clip: d.clip,
+            clip_group: node
+                .children
+                .first()
+                .and_then(|&c| doc.node(c))
+                .is_some_and(|c| c.data.clip),
+            fill_rule: match &d.geometry {
+                Geometry::Path { fill_rule, .. } => Some(*fill_rule),
+                _ => None,
+            },
         };
         to_json(&info)
     }
@@ -598,10 +724,45 @@ impl Workspace {
             x: self.camera.x,
             y: self.camera.y,
             zoom: self.camera.zoom,
-            tool: match self.tool {
-                Tool::Select => "select",
-                Tool::Hand => "hand",
-            },
+            tool: self.tool().name(),
+            editing: self.editing_path().is_some(),
+        })
+    }
+
+    /// The one selected path and its selected vertices; `null` unless one
+    /// path is selected.
+    pub fn path_selection_json(&self) -> String {
+        let selection = self.editor.selection();
+        let [node] = selection.nodes[..] else {
+            return "null".into();
+        };
+        let Some(Geometry::Path { contours, .. }) = self
+            .editor
+            .doc()
+            .node(node)
+            .filter(|_| self.editor.doc().is_live_node(node))
+            .map(|n| &n.data.geometry)
+        else {
+            return "null".into();
+        };
+        let vertices = selection
+            .vertices
+            .iter()
+            .map(|r| {
+                let v = contours[r.contour].vertices[r.index];
+                VertexInfo {
+                    contour: r.contour,
+                    index: r.index,
+                    x: v.x,
+                    y: v.y,
+                    mode: v.mode,
+                }
+            })
+            .collect();
+        to_json(&PathSelectionInfo {
+            node: key_string(node),
+            editing: self.editing_path() == Some(node),
+            vertices,
         })
     }
 

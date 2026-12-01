@@ -370,14 +370,14 @@ impl Tx<'_> {
             .map(|t| t.keys.clone())
     }
 
-    fn live_artboard(&self, key: ArtboardKey) -> Result<&Artboard> {
+    pub(crate) fn live_artboard(&self, key: ArtboardKey) -> Result<&Artboard> {
         match self.doc.artboards.get(key) {
             Some(a) if a.attached => Ok(a),
             _ => invalid("no such artboard"),
         }
     }
 
-    fn live_node(&self, key: NodeKey) -> Result<&Node> {
+    pub(crate) fn live_node(&self, key: NodeKey) -> Result<&Node> {
         if self.doc.is_live_node(key) {
             Ok(&self.doc.nodes[key])
         } else {
@@ -404,7 +404,7 @@ impl Tx<'_> {
         Ok(())
     }
 
-    fn ancestors(&self, node: NodeKey) -> impl Iterator<Item = NodeKey> + '_ {
+    pub(crate) fn ancestors(&self, node: NodeKey) -> impl Iterator<Item = NodeKey> + '_ {
         std::iter::successors(self.doc.nodes[node].parent, |&p| self.doc.nodes[p].parent)
     }
 

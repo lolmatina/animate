@@ -162,6 +162,58 @@ pub fn shape_bounds(shape: &Shape) -> Option<Rect> {
     }
 }
 
+/// Control-point bounds of a document geometry (see [`shape_bounds`]).
+pub fn geometry_bounds(g: &crate::model::Geometry) -> Option<Rect> {
+    use crate::model::Geometry;
+    match g {
+        Geometry::Group => None,
+        &Geometry::Rect { w, h, .. } | &Geometry::Ellipse { w, h } => {
+            Some(Rect::new(-w / 2.0, -h / 2.0, w / 2.0, h / 2.0))
+        }
+        Geometry::Path { contours, .. } => Rect::from_points(contours.iter().flat_map(|c| {
+            c.vertices.iter().flat_map(|v| {
+                [Some([0.0, 0.0]), v.in_handle, v.out_handle]
+                    .into_iter()
+                    .flatten()
+                    .map(move |[dx, dy]| [v.x + dx, v.y + dy])
+            })
+        })),
+    }
+}
+
+/// True when `m` only translates.
+pub fn is_translation(m: &Mat2D) -> bool {
+    const E: f32 = 1e-5;
+    (m.a - 1.0).abs() < E && m.b.abs() < E && m.c.abs() < E && (m.d - 1.0).abs() < E
+}
+
+/// Splits `m` into a node transform with the given origin: `T(x, y) ·
+/// R(rotation) · S(sx, sy) · T(-origin)`. `None` when `m` skews (or is
+/// singular), which a node transform cannot express.
+pub fn decompose(m: &Mat2D, origin: [f32; 2]) -> Option<crate::model::Transform> {
+    let sx = m.a.hypot(m.b);
+    if sx < 1e-9 {
+        return None;
+    }
+    let (cos, sin) = (m.a / sx, m.b / sx);
+    // The second column must be R · (0, sy).
+    let sy = cos * m.d - sin * m.c;
+    let skew = cos * m.c + sin * m.d;
+    if skew.abs() > 1e-4 * sx.max(sy.abs()) || sy.abs() < 1e-9 {
+        return None;
+    }
+    let (x, y) = m.transform_point(origin[0], origin[1]);
+    Some(crate::model::Transform {
+        x,
+        y,
+        rotation: sin.atan2(cos).to_degrees(),
+        scale_x: sx,
+        scale_y: sy,
+        origin_x: origin[0],
+        origin_y: origin[1],
+    })
+}
+
 /// The four corners of `rect` mapped by `m`, in order (top-left, top-right,
 /// bottom-right, bottom-left before mapping).
 pub fn corners(rect: &Rect, m: &Mat2D) -> [[f32; 2]; 4] {

@@ -2,6 +2,7 @@ import { useArtboard } from "@/entities/artboard";
 import { NodeIcon, typeName, useNode, useNodeEditor } from "@/entities/node";
 import { useSelection } from "@/entities/selection";
 import { ArtboardSection } from "@/features/edit-artboard";
+import { PathSection } from "@/features/edit-path";
 import { PaintsSection } from "@/features/edit-paint";
 import { TransformSection } from "@/features/edit-transform";
 import type { Key } from "@/shared/engine";
@@ -36,6 +37,7 @@ function NodeInspector({ nodeKey }: { nodeKey: Key }) {
         />
       </div>
       <TransformSection node={node} />
+      {node.type === "path" && <PathSection node={node} />}
       {node.type !== "group" && (
         <>
           <PaintsSection node={node} list="fills" />

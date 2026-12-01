@@ -1,10 +1,14 @@
 use std::collections::HashMap;
 
 use animate_core::{Mat2D, Paint, PaintKind, StrokeStyle};
-use animate_editor::{ArtboardKey, CursorHint, Editor, Pointer, Rgba8, Tool, Workspace};
+use animate_editor::{
+    ArtboardKey, Editor, Pointer, Rgba8, RulerItem, RulerRole, SnapSettings, Tool, Workspace,
+};
 use animate_render::{GlRenderer, Rect, Renderer, Scene};
 use wasm_bindgen::prelude::*;
-use web_sys::{HtmlCanvasElement, WebGl2RenderingContext, WebGlContextAttributes};
+use web_sys::{
+    CanvasRenderingContext2d, HtmlCanvasElement, WebGl2RenderingContext, WebGlContextAttributes,
+};
 
 /// Modifier bits of the `flags` argument of the pointer calls.
 const SHIFT: u32 = 1;
@@ -25,6 +29,44 @@ pub struct EditorApp {
     width: u32,
     height: u32,
     pixel_ratio: f32,
+    /// The top and left ruler canvases (sized by the host).
+    rulers: Option<[CanvasRenderingContext2d; 2]>,
+    ruler_theme: RulerTheme,
+}
+
+/// Ruler colors (CSS colors from the app's theme) and font.
+struct RulerTheme {
+    background: String,
+    border: String,
+    tick: String,
+    text: String,
+    selection: String,
+    font: String,
+}
+
+impl Default for RulerTheme {
+    fn default() -> Self {
+        Self {
+            background: "#1c1c1f".into(),
+            border: "#2e2e33".into(),
+            tick: "#5c5f6a".into(),
+            text: "#9a9ca5".into(),
+            selection: "rgba(56,139,253,0.25)".into(),
+            font: "10px sans-serif".into(),
+        }
+    }
+}
+
+impl RulerTheme {
+    fn color(&self, role: RulerRole) -> &str {
+        match role {
+            RulerRole::Background => &self.background,
+            RulerRole::Border => &self.border,
+            RulerRole::Tick => &self.tick,
+            RulerRole::Text => &self.text,
+            RulerRole::Selection => &self.selection,
+        }
+    }
 }
 
 fn js_err(e: impl std::fmt::Display) -> JsError {
@@ -53,6 +95,8 @@ impl EditorApp {
             width: 0,
             height: 0,
             pixel_ratio: 1.0,
+            rulers: None,
+            ruler_theme: RulerTheme::default(),
         })
     }
 
@@ -63,7 +107,10 @@ impl EditorApp {
             scene.destroy(&mut self.gl);
         }
         let viewport = self.ws.viewport();
+        let (snapping, rulers) = (self.ws.snapping, self.ws.rulers());
         self.ws = Workspace::new(editor);
+        self.ws.snapping = snapping;
+        self.ws.set_rulers(rulers);
         self.ws.set_viewport(viewport[0], viewport[1]);
         Ok(())
     }
@@ -107,6 +154,7 @@ impl EditorApp {
         }
         self.sync_scenes();
         self.draw();
+        self.draw_rulers();
         self.ws.rendered();
         true
     }
@@ -130,17 +178,22 @@ impl EditorApp {
         self.ws.wheel(dx, dy, zoom, [x, y]);
     }
 
+    /// A right-click: selects what is under the pointer as needed and
+    /// returns whether to show the selection's context menu.
+    pub fn context_menu(&mut self, x: f32, y: f32, flags: u32) -> bool {
+        self.ws.context_menu(pointer(x, y, flags))
+    }
+
+    /// A double click (path editing, entering groups).
+    pub fn double_click(&mut self, x: f32, y: f32, flags: u32) {
+        self.ws.double_click(pointer(x, y, flags));
+    }
+
     /// The cursor for the pointer at `(x, y)`: `default`, `move`, `grab`,
-    /// `grabbing`, `rotate`, or `resize:<angle>` (degrees, 0 horizontal).
+    /// `grabbing`, `rotate`, `crosshair`, `pen`, `pen-close`, `pen-add`,
+    /// `pen-remove`, or `resize:<angle>` (degrees, 0 horizontal).
     pub fn cursor(&self, x: f32, y: f32) -> String {
-        match self.ws.cursor([x, y]) {
-            CursorHint::Default => "default".into(),
-            CursorHint::Move => "move".into(),
-            CursorHint::Grab => "grab".into(),
-            CursorHint::Grabbing => "grabbing".into(),
-            CursorHint::Rotate => "rotate".into(),
-            CursorHint::Resize(angle) => format!("resize:{angle}"),
-        }
+        self.ws.cursor([x, y]).name()
     }
 
     pub fn is_dragging(&self) -> bool {
@@ -155,15 +208,67 @@ impl EditorApp {
         }
     }
 
-    /// `"select"` or `"hand"`.
+    /// `"select"`, `"hand"`, `"rect"`, `"ellipse"` or `"pen"`.
     pub fn set_tool(&mut self, tool: &str) -> Result<(), JsError> {
-        self.ws.tool = match tool {
-            "select" => Tool::Select,
-            "hand" => Tool::Hand,
-            other => return Err(JsError::new(&format!("unknown tool {other:?}"))),
+        let tool =
+            Tool::from_name(tool).ok_or_else(|| JsError::new(&format!("unknown tool {tool:?}")))?;
+        self.ws.set_tool(tool);
+        Ok(())
+    }
+
+    /// Snapping switches (kept per browser by the host).
+    pub fn set_snapping(&mut self, pixels: bool, objects: bool) {
+        self.ws.snapping = SnapSettings { pixels, objects };
+    }
+
+    /// Shows or hides the rulers (presses on them drag out guides).
+    pub fn set_rulers(&mut self, shown: bool) {
+        self.ws.set_rulers(shown);
+    }
+
+    /// The ruler canvases, top and left; their size is set by the host
+    /// (device px: viewport length × ratio by `RULER_SIZE` × ratio).
+    pub fn set_ruler_canvases(
+        &mut self,
+        top: &HtmlCanvasElement,
+        left: &HtmlCanvasElement,
+    ) -> Result<(), JsError> {
+        let context = |c: &HtmlCanvasElement| {
+            c.get_context("2d")
+                .ok()
+                .flatten()
+                .and_then(|c| c.dyn_into::<CanvasRenderingContext2d>().ok())
+                .ok_or_else(|| JsError::new("Canvas2D is not available"))
         };
+        self.rulers = Some([context(top)?, context(left)?]);
         self.ws.mark_view_changed();
         Ok(())
+    }
+
+    /// Ruler colors (any CSS color) and font, from the app's theme.
+    pub fn set_ruler_theme(
+        &mut self,
+        background: String,
+        border: String,
+        tick: String,
+        text: String,
+        selection: String,
+        font: String,
+    ) {
+        self.ruler_theme = RulerTheme {
+            background,
+            border,
+            tick,
+            text,
+            selection,
+            font,
+        };
+        self.ws.mark_view_changed();
+    }
+
+    /// Enter: ends the pen's contour, or enters or leaves path editing.
+    pub fn enter(&mut self) {
+        self.ws.enter();
     }
 
     // ---- Commands ----
@@ -263,6 +368,11 @@ impl EditorApp {
     pub fn artboard_labels(&self) -> String {
         self.ws.artboard_labels_json()
     }
+
+    /// The one selected path and its selected vertices, or `null`.
+    pub fn path_selection(&self) -> String {
+        self.ws.path_selection_json()
+    }
 }
 
 impl EditorApp {
@@ -338,6 +448,63 @@ impl EditorApp {
             self.gl.delete_path(path);
         }
         self.gl.end_frame();
+    }
+}
+
+impl EditorApp {
+    /// Replays the rulers' display lists on their canvases.
+    fn draw_rulers(&self) {
+        let Some(contexts) = &self.rulers else {
+            return;
+        };
+        let (top, left) = self.ws.ruler_items();
+        let ratio = f64::from(self.pixel_ratio);
+        let theme = &self.ruler_theme;
+        for (ctx, items) in contexts.iter().zip([top, left]) {
+            let _ = ctx.set_transform(ratio, 0.0, 0.0, ratio, 0.0, 0.0);
+            let canvas = ctx.canvas();
+            let (w, h) = canvas.map_or((0.0, 0.0), |c| {
+                (f64::from(c.width()), f64::from(c.height()))
+            });
+            ctx.clear_rect(0.0, 0.0, w / ratio, h / ratio);
+            ctx.set_line_width(1.0);
+            ctx.set_font(&theme.font);
+            ctx.set_text_baseline("middle");
+            for item in items {
+                match item {
+                    RulerItem::Rect { x, y, w, h, role } => {
+                        ctx.set_fill_style_str(theme.color(role));
+                        ctx.fill_rect(x.into(), y.into(), w.into(), h.into());
+                    }
+                    RulerItem::Line { from, to, role } => {
+                        ctx.set_stroke_style_str(theme.color(role));
+                        ctx.begin_path();
+                        ctx.move_to(from[0].into(), from[1].into());
+                        ctx.line_to(to[0].into(), to[1].into());
+                        ctx.stroke();
+                    }
+                    RulerItem::Text {
+                        at,
+                        text,
+                        vertical,
+                        role,
+                    } => {
+                        ctx.set_fill_style_str(theme.color(role));
+                        if vertical {
+                            ctx.save();
+                            let _ = ctx.translate(at[0].into(), at[1].into());
+                            let _ = ctx.rotate(-std::f64::consts::FRAC_PI_2);
+                            ctx.set_text_align("right");
+                            let _ = ctx.fill_text(&text, 0.0, 0.0);
+                            ctx.restore();
+                        } else {
+                            ctx.set_text_align("left");
+                            let _ = ctx.fill_text(&text, at[0].into(), at[1].into());
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

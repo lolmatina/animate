@@ -1,0 +1,43 @@
+top
+rect 0 0 200 20 background
+rect 140 0 60 20 selection
+line 0.5 16 0.5 20 tick
+line 10.5 16 10.5 20 tick
+line 20.5 16 20.5 20 tick
+line 30.5 16 30.5 20 tick
+line 40.5 16 40.5 20 tick
+line 50.5 16 50.5 20 tick
+line 60.5 16 60.5 20 tick
+line 70.5 16 70.5 20 tick
+line 80.5 0 80.5 20 tick
+text 83.5 8 "0" text
+line 90.5 16 90.5 20 tick
+line 100.5 16 100.5 20 tick
+line 110.5 16 110.5 20 tick
+line 120.5 16 120.5 20 tick
+line 130.5 16 130.5 20 tick
+line 140.5 16 140.5 20 tick
+line 150.5 16 150.5 20 tick
+line 160.5 16 160.5 20 tick
+line 170.5 16 170.5 20 tick
+line 180.5 0 180.5 20 tick
+text 183.5 8 "50" text
+line 190.5 16 190.5 20 tick
+line 0 19.5 200 19.5 border
+rect 0 0 20 20 background
+line 19.5 0 19.5 20 border
+left
+rect 0 0 20 120 background
+rect 0 40 20 40 selection
+line 16 20.5 20 20.5 tick
+line 16 30.5 20 30.5 tick
+line 16 40.5 20 40.5 tick
+line 16 50.5 20 50.5 tick
+line 0 60.5 20 60.5 tick
+text 8 63.5 "0" vertical text
+line 16 70.5 20 70.5 tick
+line 16 80.5 20 80.5 tick
+line 16 90.5 20 90.5 tick
+line 16 100.5 20 100.5 tick
+line 16 110.5 20 110.5 tick
+line 19.5 20 19.5 120 border

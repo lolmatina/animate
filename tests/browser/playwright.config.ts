@@ -33,8 +33,9 @@ export default defineConfig({
   // (`--project=stress --no-deps`), so a snapshot failure does not skip it.
   projects: [
     { name: "snapshots", testMatch: /snapshots\.spec\.ts/ },
-    // The editor app's fixtures build (milestone 3 smoke test). WebGL2 only.
-    { name: "editor", testMatch: /(editor|projects)\.spec\.ts/ },
+    // The editor app's fixtures build (smoke test, projects, drawing tools).
+    // WebGL2 only.
+    { name: "editor", testMatch: /(editor|projects|tools)\.spec\.ts/ },
     {
       name: "stress",
       testMatch: /stress\.spec\.ts/,

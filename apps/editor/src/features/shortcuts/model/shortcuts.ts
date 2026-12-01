@@ -16,7 +16,7 @@ const nudge = (dx: number, dy: number) => (engine: Engine, e: KeyboardEvent) => 
   engine.run((app) => app.nudge(dx * step, dy * step));
 };
 
-/** The core set (design doc §10, milestone 3). */
+/** The core set (design doc §10, milestones 3 and 5). */
 export const SHORTCUTS: Shortcut[] = [
   { key: "z", mod: true, run: (e) => e.run((app) => app.undo()) },
   { key: "z", mod: true, shift: true, run: (e) => e.run((app) => app.redo()) },
@@ -36,6 +36,11 @@ export const SHORTCUTS: Shortcut[] = [
   { key: "-", run: (e) => e.run((app) => app.zoom_by(0.5)) },
   { key: "v", run: (e) => e.setTool("select") },
   { key: "h", run: (e) => e.setTool("hand") },
+  { key: "r", run: (e) => e.setTool("rect") },
+  { key: "o", run: (e) => e.setTool("ellipse") },
+  { key: "p", run: (e) => e.setTool("pen") },
+  // Ends the pen's contour, or enters or leaves path editing.
+  { key: "Enter", run: (e) => e.run((app) => app.enter()) },
 ];
 
 export function matches(s: Shortcut, e: KeyboardEvent): boolean {

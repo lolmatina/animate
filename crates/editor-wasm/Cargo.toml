@@ -17,6 +17,7 @@ animate-render.workspace = true
 glow.workspace = true
 wasm-bindgen.workspace = true
 web-sys = { workspace = true, features = [
+    "CanvasRenderingContext2d",
     "HtmlCanvasElement",
     "WebGl2RenderingContext",
     "WebGlContextAttributes",

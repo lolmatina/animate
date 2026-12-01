@@ -43,13 +43,23 @@ export async function loadEngine(json: string): Promise<Engine> {
   } else {
     const canvas = document.createElement("canvas");
     shared = new Engine(new EditorApp(canvas, json), canvas);
+    shared.app.set_ruler_canvases(shared.rulers.top, shared.rulers.left);
   }
   return shared;
 }
 
+/** Ruler thickness in CSS px (`RULER_SIZE` in crates/editor). */
+export const RULER_SIZE = 20;
+
 export class Engine {
   readonly store = new ChangeStore();
   private frameRequest = 0;
+  /** The ruler strips the viewport mounts over the canvas edges. */
+  readonly rulers = {
+    top: document.createElement("canvas"),
+    left: document.createElement("canvas"),
+    shown: false,
+  };
 
   constructor(
     readonly app: EditorApp,
@@ -122,6 +132,18 @@ export class Engine {
 
   setTool(tool: Tool) {
     this.run((app) => app.set_tool(tool));
+  }
+
+  /** Snapping switches (kept per browser by the host). */
+  setSnapping(pixels: boolean, objects: boolean) {
+    this.run((app) => app.set_snapping(pixels, objects));
+  }
+
+  /** Shows or hides the rulers. */
+  setRulers(shown: boolean) {
+    this.rulers.shown = shown;
+    for (const c of [this.rulers.top, this.rulers.left]) c.hidden = !shown;
+    this.run((app) => app.set_rulers(shown));
   }
 
   /** Opens another document; every query is stale afterwards. */

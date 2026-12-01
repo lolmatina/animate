@@ -3,9 +3,11 @@ import { Link, useParams } from "react-router";
 
 import { useProjectMeta } from "@/entities/project";
 import { useAutosave } from "@/features/autosave";
+import { useStructureShortcuts } from "@/features/edit-structure";
 import { useExportShortcut } from "@/features/export-runtime";
 import { useProjectFileShortcuts } from "@/features/open-save-project";
 import { useShortcuts } from "@/features/shortcuts";
+import { useApplyViewOptions } from "@/features/view-options";
 import { EngineProvider, loadEngine, type Engine } from "@/shared/engine";
 import { projectStore } from "@/shared/lib";
 import { Button, SidePanel } from "@/shared/ui";
@@ -41,6 +43,8 @@ function Workspace({ id }: { id: string }) {
   const name = meta.state === "ready" && meta.value ? meta.value.name : "Untitled";
   useAutosave(id);
   useShortcuts();
+  useStructureShortcuts();
+  useApplyViewOptions();
   useProjectFileShortcuts(id, name);
   useExportShortcut(name);
   useEffect(() => {

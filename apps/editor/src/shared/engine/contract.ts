@@ -4,6 +4,9 @@
 export type Key = string;
 
 export type NodeType = "group" | "rect" | "ellipse" | "path";
+export type FillRule = "nonzero" | "evenodd";
+/** How a path vertex's handles move together. */
+export type HandleMode = "corner" | "mirrored" | "asymmetric" | "detached";
 export type StrokeCap = "butt" | "round" | "square";
 export type StrokeJoin = "miter" | "round" | "bevel";
 
@@ -51,6 +54,10 @@ export interface NodeInfo {
   hidden: boolean;
   locked: boolean;
   clip: boolean;
+  /** A group whose first child is a clip. */
+  clipGroup: boolean;
+  /** Paths only. */
+  fillRule: FillRule | null;
 }
 
 export interface Layer {
@@ -103,13 +110,37 @@ export interface HistoryInfo {
   dirty: boolean;
 }
 
-export type Tool = "select" | "hand";
+export type Tool = "select" | "hand" | "rect" | "ellipse" | "pen";
 
 export interface ViewInfo {
   x: number;
   y: number;
   zoom: number;
   tool: Tool;
+  /** Path edit mode is on. */
+  editing: boolean;
+}
+
+export interface VertexInfo {
+  contour: number;
+  index: number;
+  /** Path space. */
+  x: number;
+  y: number;
+  mode: HandleMode;
+}
+
+/** The one selected path and its selected vertices. */
+export interface PathSelection {
+  node: Key;
+  editing: boolean;
+  vertices: VertexInfo[];
+}
+
+/** A guide in artboard coordinates: `x` is a vertical line at some x. */
+export interface Guide {
+  axis: "x" | "y";
+  position: number;
 }
 
 /** What changed since the last call (design doc §3). */
@@ -144,6 +175,7 @@ export type NodePatch = Partial<{
   strokes: Paint[];
   hidden: boolean;
   locked: boolean;
+  fillRule: FillRule;
 }>;
 
 export type ArtboardPatch = Partial<{
@@ -153,6 +185,7 @@ export type ArtboardPatch = Partial<{
   background: string | null;
   x: number;
   y: number;
+  guides: Guide[];
 }>;
 
 /** One edit; an array of them is one undo step. */
@@ -163,4 +196,8 @@ export type Command =
   | { type: "setArtboard"; artboard: Key; patch: ArtboardPatch }
   | { type: "addArtboard"; patch?: ArtboardPatch }
   | { type: "deleteArtboard"; artboard: Key }
-  | { type: "select"; nodes?: Key[]; artboard?: Key | null };
+  | { type: "select"; nodes?: Key[]; artboard?: Key | null }
+  | { type: "group" | "ungroup" | "makeClip" | "releaseClip" | "toggleClip"; nodes: Key[] }
+  | { type: "convertToPath"; nodes: Key[] }
+  | { type: "setVertexMode"; node: Key; vertices: [number, number][]; mode: HandleMode }
+  | { type: "setVertex"; node: Key; contour: number; index: number; x: number; y: number };

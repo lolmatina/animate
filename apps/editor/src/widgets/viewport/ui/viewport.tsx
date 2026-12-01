@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 
 import { useArtboardLabels } from "@/entities/artboard";
+import { SelectionContextMenu } from "@/features/edit-structure";
 import { mountCanvas, useEngine } from "@/shared/engine";
 import { cn } from "@/shared/lib";
 
@@ -17,7 +18,10 @@ export function Viewport() {
 
   return (
     <div className="relative min-w-0 flex-1 overflow-hidden bg-canvas">
-      <div ref={container} className="absolute inset-0" data-testid="viewport" />
+      {/* The engine selects on right-click and decides whether this opens. */}
+      <SelectionContextMenu>
+        <div ref={container} className="absolute inset-0" data-testid="viewport" />
+      </SelectionContextMenu>
       {labels.map((l) => (
         <button
           key={l.key}

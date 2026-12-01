@@ -1,10 +1,17 @@
-//! The canvas side of the editor: camera, hit testing, the select and hand
-//! tools, and the overlay they draw (`docs/design/phase-2-editor.md` §3, §5.1).
+//! The canvas side of the editor: camera, hit testing, tools (select, hand,
+//! rectangle, ellipse, pen, path edit, guides), snapping, and the overlay
+//! and rulers they draw (`docs/design/phase-2-editor.md` §3, §5.1, and the
+//! milestone 5 plan).
 //!
 //! Screen coordinates are CSS pixels from the canvas's top-left corner.
 //! Canvas coordinates are the infinite canvas, where each artboard sits at
 //! its position. The renderer multiplies screen coordinates by the device
 //! pixel ratio.
+
+mod draw;
+mod guides;
+mod pen;
+pub mod rulers;
 
 use std::collections::HashSet;
 
@@ -17,6 +24,7 @@ use crate::{
         corners, fill_contains, flatten, mapped_bounds, outline_distance, scale_of, shape_bounds,
     },
     model::*,
+    snap::{GuideLine, SnapMark, SnapSettings, Snapper},
 };
 
 /// Zoom limits (CSS pixels per canvas unit).
@@ -37,6 +45,8 @@ pub const ACCENT: Rgba8 = Rgba8([0x38, 0x8B, 0xFD, 0xFF]);
 const ACCENT_FILL: Rgba8 = Rgba8([0x38, 0x8B, 0xFD, 0x24]);
 const FRAME: Rgba8 = Rgba8([0x5C, 0x5F, 0x6A, 0xFF]);
 const WHITE: Rgba8 = Rgba8([0xFF, 0xFF, 0xFF, 0xFF]);
+const SNAP: Rgba8 = Rgba8([0xF2, 0x48, 0x22, 0xFF]);
+const GUIDE: Rgba8 = Rgba8([0xFF, 0x3D, 0x8B, 0xFF]);
 
 /// Maps canvas coordinates to screen: `screen = (p - [x, y]) * zoom`.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -65,6 +75,10 @@ impl Camera {
         [p[0] / self.zoom + self.x, p[1] / self.zoom + self.y]
     }
 
+    pub fn to_screen(&self, p: [f32; 2]) -> [f32; 2] {
+        [(p[0] - self.x) * self.zoom, (p[1] - self.y) * self.zoom]
+    }
+
     /// Zooms by `factor`, keeping the canvas point under `at` (screen) fixed.
     pub fn zoom_at(&mut self, factor: f32, at: [f32; 2]) {
         let anchor = self.to_canvas(at);
@@ -79,6 +93,33 @@ pub enum Tool {
     #[default]
     Select,
     Hand,
+    Rect,
+    Ellipse,
+    Pen,
+}
+
+impl Tool {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Select => "select",
+            Self::Hand => "hand",
+            Self::Rect => "rect",
+            Self::Ellipse => "ellipse",
+            Self::Pen => "pen",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        [
+            Self::Select,
+            Self::Hand,
+            Self::Rect,
+            Self::Ellipse,
+            Self::Pen,
+        ]
+        .into_iter()
+        .find(|t| t.name() == name)
+    }
 }
 
 /// A pointer event in screen coordinates.
@@ -88,7 +129,8 @@ pub struct Pointer {
     pub y: f32,
     pub shift: bool,
     pub alt: bool,
-    /// Ctrl (Cmd on macOS): selects the deepest node under the pointer.
+    /// Ctrl (Cmd on macOS): selects the deepest node under the pointer on a
+    /// press; turns snapping off while dragging.
     pub ctrl: bool,
     /// Middle button: pans with any tool.
     pub middle: bool,
@@ -127,6 +169,32 @@ pub enum CursorHint {
     Rotate,
     Grab,
     Grabbing,
+    Crosshair,
+    Pen,
+    /// The pen closes the contour.
+    PenClose,
+    /// The pen adds a point on a segment.
+    PenAdd,
+    /// The pen removes a point.
+    PenRemove,
+}
+
+impl CursorHint {
+    pub fn name(self) -> String {
+        match self {
+            Self::Default => "default".into(),
+            Self::Move => "move".into(),
+            Self::Resize(angle) => format!("resize:{angle}"),
+            Self::Rotate => "rotate".into(),
+            Self::Grab => "grab".into(),
+            Self::Grabbing => "grabbing".into(),
+            Self::Crosshair => "crosshair".into(),
+            Self::Pen => "pen".into(),
+            Self::PenClose => "pen-close".into(),
+            Self::PenAdd => "pen-add".into(),
+            Self::PenRemove => "pen-remove".into(),
+        }
+    }
 }
 
 /// A node's data and placement when a drag started.
@@ -138,18 +206,37 @@ struct Grab {
     parent_inverse: Mat2D,
 }
 
+/// A node of a multi-selection being resized or rotated.
 #[derive(Clone, Debug)]
+struct BoxItem {
+    grab: Grab,
+    /// Its box in geometry space and its matrix to canvas, at the start.
+    local_box: Rect,
+    matrix: Mat2D,
+}
+
+/// What a press does if it ends without a drag.
+#[derive(Clone, Copy, Debug)]
+enum Click {
+    /// Shift-press on a selected node: deselect it.
+    Deselect(NodeKey),
+    /// Shift-press on a selected vertex: deselect it.
+    DeselectVertex(VertexRef),
+}
+
 enum Drag {
-    /// Pressed, not yet moved past the threshold. `toggle`: a shift-press on
-    /// a selected node deselects it if the press ends without a drag.
+    /// Pressed, not yet moved past the threshold.
     Pending {
         start: [f32; 2],
         then: Box<Drag>,
-        toggle: Option<NodeKey>,
+        click: Option<Click>,
     },
     Move {
         start: [f32; 2],
         grabs: Vec<Grab>,
+        /// The selection's canvas box at the start.
+        start_box: Option<Rect>,
+        snap: Option<Box<Snapper>>,
     },
     Resize {
         grab: Grab,
@@ -160,12 +247,29 @@ enum Drag {
         bounds: Rect,
         /// Screen → geometry space, at the start.
         to_local: Mat2D,
+        /// Geometry → canvas, at the start.
+        matrix: Mat2D,
+        snap: Option<Box<Snapper>>,
     },
     Rotate {
         grab: Grab,
         /// The box center in screen and geometry space.
         center: [f32; 2],
         local_center: [f32; 2],
+        start_angle: f32,
+    },
+    /// Several nodes, scaled with the selection box (canvas space).
+    BoxResize {
+        items: Vec<BoxItem>,
+        handle: usize,
+        bounds: Rect,
+        snap: Option<Box<Snapper>>,
+    },
+    BoxRotate {
+        items: Vec<BoxItem>,
+        /// The box center in screen and canvas space.
+        center: [f32; 2],
+        canvas_center: [f32; 2],
         start_angle: f32,
     },
     Marquee {
@@ -176,15 +280,42 @@ enum Drag {
     Pan {
         last: [f32; 2],
     },
+    Draw(draw::DrawDrag),
+    Pen(pen::PenDrag),
+    Points(pen::PointsDrag),
+    Handle(pen::HandleDrag),
+    VertexMarquee {
+        start: [f32; 2],
+        current: [f32; 2],
+        base: Vec<VertexRef>,
+    },
+    Guide(guides::GuideDrag),
 }
 
 impl Drag {
-    fn is_gesture(&self) -> bool {
-        matches!(
-            self,
-            Self::Move { .. } | Self::Resize { .. } | Self::Rotate { .. }
-        )
+    /// Drags that are one live transaction (`Editor::begin`).
+    fn gesture_label(&self) -> Option<&'static str> {
+        match self {
+            Self::Move { .. } => Some("Move"),
+            Self::Resize { .. } | Self::BoxResize { .. } => Some("Resize"),
+            Self::Rotate { .. } | Self::BoxRotate { .. } => Some("Rotate"),
+            Self::Points(_) => Some("Move points"),
+            Self::Handle(_) => Some("Edit handle"),
+            _ => None,
+        }
     }
+
+    fn is_gesture(&self) -> bool {
+        self.gesture_label().is_some()
+    }
+}
+
+/// The selection's frame: one node's box in its geometry space, or the
+/// canvas box of several. `screen` maps the box to the screen.
+struct Frame {
+    rect: Rect,
+    screen: Mat2D,
+    single: Option<NodeKey>,
 }
 
 /// The editor plus everything about the canvas view.
@@ -193,13 +324,24 @@ pub struct Workspace {
     pub camera: Camera,
     /// Canvas size in CSS px.
     viewport: [f32; 2],
-    pub tool: Tool,
+    tool: Tool,
     /// Space bar held: pan.
     pub space: bool,
+    pub snapping: SnapSettings,
+    /// Rulers shown: presses on them drag out guides.
+    rulers: bool,
     drag: Option<Drag>,
     /// A gesture started by a panel (`begin_gesture`), not by a drag.
     panel_gesture: bool,
     hover: Option<NodeKey>,
+    /// The path whose vertices are being edited.
+    edit_path: Option<NodeKey>,
+    /// The pen's open contour.
+    pen: Option<pen::PenState>,
+    /// The pointer's last position (pen preview).
+    pointer: Option<[f32; 2]>,
+    /// What the current drag snapped to (canvas coordinates).
+    snap_marks: Vec<SnapMark>,
     /// Zoom to fit once the viewport size is known.
     pending_fit: bool,
     needs_render: bool,
@@ -223,9 +365,15 @@ impl Workspace {
             viewport: [0.0, 0.0],
             tool: Tool::Select,
             space: false,
+            snapping: SnapSettings::default(),
+            rulers: false,
             drag: None,
             panel_gesture: false,
             hover: None,
+            edit_path: None,
+            pen: None,
+            pointer: None,
+            snap_marks: Vec::new(),
             needs_render: true,
             changes: ChangeSet::default(),
             view_changed: true,
@@ -246,6 +394,34 @@ impl Workspace {
         self.needs_render = true;
     }
 
+    pub fn tool(&self) -> Tool {
+        self.tool
+    }
+
+    /// Switches tools; ends a drag, the pen's contour and path editing.
+    pub fn set_tool(&mut self, tool: Tool) {
+        self.end_gestures();
+        self.tool = tool;
+        self.pen = None;
+        self.edit_path = None;
+        self.hover = None;
+        self.mark_view_changed();
+    }
+
+    pub fn rulers(&self) -> bool {
+        self.rulers
+    }
+
+    pub fn set_rulers(&mut self, shown: bool) {
+        self.rulers = shown;
+        self.mark_view_changed();
+    }
+
+    /// The path being edited (path edit mode), if any.
+    pub fn editing_path(&self) -> Option<NodeKey> {
+        self.edit_path
+    }
+
     /// True when the canvas must be drawn again.
     pub fn needs_render(&mut self) -> bool {
         self.collect();
@@ -257,7 +433,7 @@ impl Workspace {
     }
 
     /// Everything that changed since the last call, and whether the view
-    /// (camera, hover, tool) changed.
+    /// (camera, hover, tool, path editing) changed.
     pub fn take_changes(&mut self) -> (ChangeSet, bool) {
         self.collect();
         let view = std::mem::take(&mut self.view_changed);
@@ -273,8 +449,8 @@ impl Workspace {
         self.hover
     }
 
-    /// Takes the editor's changes (keeping the active artboard in step with
-    /// the selection) for the host.
+    /// Takes the editor's changes (keeping the active artboard, path editing
+    /// and the pen in step with the selection) for the host.
     pub(crate) fn collect(&mut self) {
         let changes = self.editor.take_changes();
         if changes.is_empty() {
@@ -297,6 +473,19 @@ impl Workspace {
             .is_some_and(|h| !self.editor.doc().is_live_node(h))
         {
             self.hover = None;
+        }
+        let single = match self.editor.selection().nodes[..] {
+            [n] => Some(n),
+            _ => None,
+        };
+        if self.edit_path.is_some() && (self.edit_path != single || !self.is_path(single)) {
+            self.edit_path = None;
+            self.view_changed = true;
+        }
+        if let Some(pen) = self.pen {
+            if Some(pen.node) != single || self.pen_contour(pen).is_none() {
+                self.pen = None;
+            }
         }
         self.needs_render = true;
         self.changes.merge(changes);
@@ -328,6 +517,11 @@ impl Workspace {
                 None
             }
         }
+    }
+
+    fn say(&mut self, message: &str) {
+        self.status = Some(message.to_owned());
+        self.view_changed = true;
     }
 
     // ---- Camera ----
@@ -375,22 +569,55 @@ impl Workspace {
         self.view_moved();
     }
 
+    /// The visible part of the canvas.
+    fn view_rect(&self) -> Rect {
+        let a = self.camera.to_canvas([0.0, 0.0]);
+        let b = self.camera.to_canvas(self.viewport);
+        Rect::new(a[0], a[1], b[0], b[1])
+    }
+
     // ---- Pointer ----
 
     pub fn pointer_down(&mut self, p: Pointer) {
         // A second button while dragging finishes the first drag.
         self.end_gestures();
         let pos = p.pos();
+        self.pointer = Some(pos);
         if p.middle || self.space || self.tool == Tool::Hand {
             self.drag = Some(Drag::Pan { last: pos });
             self.view_changed = true;
+            return;
+        }
+        if let Some(drag) = self.ruler_press(pos) {
+            self.drag = Some(drag);
+            return;
+        }
+        match self.tool {
+            Tool::Rect | Tool::Ellipse => {
+                self.drag = self.draw_press(p);
+                return;
+            }
+            Tool::Pen => {
+                self.drag = self.pen_press(p);
+                return;
+            }
+            Tool::Select | Tool::Hand => {}
+        }
+        if let Some(node) = self.edit_path {
+            if let Some(drag) = self.edit_press(node, p) {
+                self.drag = Some(drag);
+                return;
+            }
+        }
+        if let Some(drag) = self.guide_press(pos) {
+            self.drag = Some(drag);
             return;
         }
         if let Some(drag) = self.handle_drag(pos) {
             self.drag = Some(Drag::Pending {
                 start: pos,
                 then: Box::new(drag),
-                toggle: None,
+                click: None,
             });
             return;
         }
@@ -406,8 +633,13 @@ impl Workspace {
             let grabs = self.grabs(&self.editor.selection().nodes.clone());
             self.drag = Some(Drag::Pending {
                 start: pos,
-                then: Box::new(Drag::Move { start: pos, grabs }),
-                toggle: (p.shift && selected).then_some(target),
+                then: Box::new(Drag::Move {
+                    start: pos,
+                    grabs,
+                    start_box: None,
+                    snap: None,
+                }),
+                click: (p.shift && selected).then_some(Click::Deselect(target)),
             });
             return;
         }
@@ -424,15 +656,17 @@ impl Workspace {
                 current: pos,
                 base,
             }),
-            toggle: None,
+            click: None,
         });
     }
 
     pub fn pointer_move(&mut self, p: Pointer) {
         let pos = p.pos();
+        self.pointer = Some(pos);
         match self.drag.take() {
             None => {
-                let hover = if self.tool == Tool::Select && !self.space {
+                let hover = if self.tool == Tool::Select && !self.space && self.edit_path.is_none()
+                {
                     self.hit_target(pos, p.ctrl)
                 } else {
                     None
@@ -441,27 +675,18 @@ impl Workspace {
                     self.hover = hover;
                     self.needs_render = true;
                 }
+                if self.pen.is_some() {
+                    self.needs_render = true;
+                }
             }
-            Some(Drag::Pending {
-                start,
-                then,
-                toggle,
-            }) => {
+            Some(Drag::Pending { start, then, click }) => {
                 if dist(start, pos) < DRAG_THRESHOLD {
-                    self.drag = Some(Drag::Pending {
-                        start,
-                        then,
-                        toggle,
-                    });
+                    self.drag = Some(Drag::Pending { start, then, click });
                     return;
                 }
-                let drag = *then;
-                if drag.is_gesture() {
-                    let label = match drag {
-                        Drag::Move { .. } => "Move",
-                        Drag::Resize { .. } => "Resize",
-                        _ => "Rotate",
-                    };
+                let mut drag = *then;
+                self.prepare(&mut drag);
+                if let Some(label) = drag.gesture_label() {
                     self.editor.begin(label);
                 }
                 self.hover = None;
@@ -484,13 +709,122 @@ impl Workspace {
         }
     }
 
-    /// Escape: cancels a drag, or else selects the parent (or nothing).
+    /// A double click: enters path editing on a path, toggles a vertex
+    /// between corner and smooth while editing, leaves editing on empty
+    /// space, or selects one level deeper in a group.
+    pub fn double_click(&mut self, p: Pointer) {
+        if self.tool != Tool::Select || self.space {
+            return;
+        }
+        self.end_gestures();
+        let pos = p.pos();
+        if let Some(node) = self.edit_path {
+            if let Some(v) = self.vertex_at(node, pos) {
+                self.toggle_smooth(node, v);
+            } else if self.hit_leaf(pos) != Some(node) {
+                self.edit_path = None;
+                self.mark_view_changed();
+            }
+            return;
+        }
+        let Some(leaf) = self.hit_leaf(pos) else {
+            return;
+        };
+        let selected = self.editor.selection().nodes.clone();
+        let doc = self.editor.doc();
+        let chain: Vec<NodeKey> =
+            std::iter::successors(Some(leaf), |&k| doc.node(k).and_then(|n| n.parent)).collect();
+        if let [current] = selected[..] {
+            if current == leaf {
+                if self.is_path(Some(leaf)) {
+                    self.edit_path = Some(leaf);
+                    self.mark_view_changed();
+                }
+                return;
+            }
+            // One level deeper than the selected group.
+            if let Some(i) = chain.iter().position(|&k| k == current) {
+                if i > 0 {
+                    self.editor.select(Selection::nodes(vec![chain[i - 1]]));
+                }
+                return;
+            }
+        }
+        let target = self.hit_target(pos, false).unwrap_or(leaf);
+        self.editor.select(Selection::nodes(vec![target]));
+        if target == leaf && self.is_path(Some(leaf)) {
+            self.edit_path = Some(leaf);
+            self.mark_view_changed();
+        }
+    }
+
+    /// A right-click: returns whether the host shows the selection's context
+    /// menu. With the Select tool it does: a node under the pointer that is
+    /// not selected becomes the selection (a selected one keeps the
+    /// selection, so several can be acted on); empty space clears it. In
+    /// path editing the path stays selected. A drag in progress is cancelled.
+    /// Other tools (and Space) show no menu.
+    pub fn context_menu(&mut self, p: Pointer) -> bool {
+        self.cancel_gestures();
+        if self.tool != Tool::Select || self.space || self.in_rulers(p.pos()) {
+            return false;
+        }
+        if self.edit_path.is_some() {
+            return true;
+        }
+        match self.hit_target(p.pos(), p.ctrl) {
+            Some(t) if self.editor.selection().nodes.contains(&t) => {}
+            Some(t) => self.editor.select(Selection::nodes(vec![t])),
+            None => self.editor.select(Selection::default()),
+        }
+        self.hover = None;
+        self.needs_render = true;
+        true
+    }
+
+    /// Enter: ends the pen's contour, leaves path editing, or starts editing
+    /// the selected path.
+    pub fn enter(&mut self) {
+        self.end_gestures();
+        if self.pen.take().is_some() {
+            self.needs_render = true;
+            return;
+        }
+        if self.edit_path.take().is_some() {
+            self.mark_view_changed();
+            return;
+        }
+        if let [node] = self.editor.selection().nodes[..] {
+            if self.is_path(Some(node)) && !self.locked(node) {
+                self.edit_path = Some(node);
+                self.mark_view_changed();
+            }
+        }
+    }
+
+    /// Escape: cancels a drag; else ends the pen's contour, leaves the pen,
+    /// or leaves path editing; else selects the parent (or nothing).
     pub fn escape(&mut self) {
         if let Some(drag) = self.drag.take() {
             if drag.is_gesture() {
                 self.editor.cancel();
             }
+            self.snap_marks.clear();
             self.needs_render = true;
+            return;
+        }
+        if self.pen.take().is_some() {
+            self.needs_render = true;
+            return;
+        }
+        if self.tool == Tool::Pen {
+            self.set_tool(Tool::Select);
+            return;
+        }
+        if self.edit_path.take().is_some() {
+            self.editor
+                .select(Selection::nodes(self.editor.selection().nodes.clone()));
+            self.mark_view_changed();
             return;
         }
         let selection = self.editor.selection();
@@ -510,34 +844,173 @@ impl Workspace {
     pub fn cursor(&self, pos: [f32; 2]) -> CursorHint {
         match &self.drag {
             Some(Drag::Pan { .. }) => return CursorHint::Grabbing,
-            Some(Drag::Move { .. }) => return CursorHint::Move,
-            Some(Drag::Rotate { .. }) => return CursorHint::Rotate,
-            Some(Drag::Resize { handle, .. }) => return self.resize_cursor(*handle),
+            Some(Drag::Move { .. } | Drag::Points(_)) => return CursorHint::Move,
+            Some(Drag::Rotate { .. } | Drag::BoxRotate { .. }) => return CursorHint::Rotate,
+            Some(Drag::Resize { handle, .. } | Drag::BoxResize { handle, .. }) => {
+                return self.resize_cursor(*handle);
+            }
+            Some(Drag::Guide(g)) => return guides::cursor(g.axis),
+            Some(Drag::Draw(_)) => return CursorHint::Crosshair,
+            Some(Drag::Pen(_)) => return CursorHint::Pen,
             _ => {}
         }
         if self.space || self.tool == Tool::Hand {
             return CursorHint::Grab;
         }
+        if self.in_rulers(pos) {
+            return CursorHint::Default;
+        }
+        match self.tool {
+            Tool::Rect | Tool::Ellipse => return CursorHint::Crosshair,
+            Tool::Pen => return self.pen_cursor(pos),
+            Tool::Select | Tool::Hand => {}
+        }
+        if self.edit_path.is_some() {
+            return CursorHint::Default;
+        }
+        if let Some((_, _, axis)) = self.guide_at(pos) {
+            return guides::cursor(axis);
+        }
         match self.handle_drag(pos) {
-            Some(Drag::Resize { handle, .. }) => self.resize_cursor(handle),
-            Some(Drag::Rotate { .. }) => CursorHint::Rotate,
+            Some(Drag::Resize { handle, .. } | Drag::BoxResize { handle, .. }) => {
+                self.resize_cursor(handle)
+            }
+            Some(Drag::Rotate { .. } | Drag::BoxRotate { .. }) => CursorHint::Rotate,
             _ => CursorHint::Default,
         }
     }
 
     fn resize_cursor(&self, handle: usize) -> CursorHint {
         let rotation = self
-            .single_box()
-            .map_or(0.0, |(_, _, m)| m.b.atan2(m.a).to_degrees());
+            .frame()
+            .map_or(0.0, |f| f.screen.b.atan2(f.screen.a).to_degrees());
         // Base angles are counterclockwise (y up); the screen rotation is
         // clockwise (y down), so it subtracts.
         let base = [135, 90, 45, 0, 135, 90, 45, 0][handle % 8];
         CursorHint::Resize((base - rotation.round() as i32).rem_euclid(180))
     }
 
+    /// Builds what a drag needs once it really starts (snapping targets).
+    fn prepare(&self, drag: &mut Drag) {
+        match drag {
+            Drag::Move {
+                grabs,
+                start_box,
+                snap,
+                ..
+            } => {
+                let nodes: Vec<NodeKey> = grabs.iter().map(|g| g.node).collect();
+                *start_box = nodes
+                    .iter()
+                    .filter_map(|&n| self.node_canvas_bounds(n))
+                    .reduce(|a, b| a.union(&b));
+                *snap = Some(self.snapper(&nodes, None));
+            }
+            Drag::Resize { grab, snap, .. } => *snap = Some(self.snapper(&[grab.node], None)),
+            Drag::BoxResize { items, snap, .. } => {
+                let nodes: Vec<NodeKey> = items.iter().map(|i| i.grab.node).collect();
+                *snap = Some(self.snapper(&nodes, None));
+            }
+            Drag::Points(d) => d.snap = Some(self.snapper(&[d.node], Some((d.node, &d.refs)))),
+            Drag::Handle(d) => {
+                d.snap = Some(self.snapper(&[d.node], Some((d.node, &[d.vertex]))));
+            }
+            _ => {}
+        }
+    }
+
+    /// Snap targets for a drag: everything visible except `exclude` (and
+    /// their subtrees). `own`: a path whose vertices stay point targets,
+    /// except the listed ones.
+    fn snapper(&self, exclude: &[NodeKey], own: Option<(NodeKey, &[VertexRef])>) -> Box<Snapper> {
+        let doc = self.editor.doc();
+        let excluded: HashSet<NodeKey> = exclude.iter().copied().collect();
+        let mut rects = Vec::new();
+        let mut guide_lines = Vec::new();
+        let mut points = Vec::new();
+        for (artboard, a) in doc.artboards() {
+            let r = artboard_rect(a);
+            rects.push(r);
+            for g in &a.data.guides {
+                let axis = guide_axis(g.axis);
+                guide_lines.push(GuideLine {
+                    axis,
+                    value: a.data.position[axis] + g.position,
+                    span: [r.min[1 - axis], r.max[1 - axis]],
+                });
+            }
+            for n in doc.preorder(artboard) {
+                let skip = std::iter::successors(Some(n), |&k| doc.node(k).and_then(|x| x.parent))
+                    .any(|k| excluded.contains(&k));
+                let node = doc.node(n).expect("attached");
+                if let Some((path, skipped)) = own.filter(|(p, _)| *p == n) {
+                    points.extend(
+                        self.vertex_points(path)
+                            .into_iter()
+                            .filter(|(r, _)| !skipped.contains(r))
+                            .map(|(_, p)| p),
+                    );
+                }
+                if skip || node.data.clip {
+                    continue;
+                }
+                if let Some(b) = self.node_canvas_bounds(n) {
+                    rects.push(b);
+                }
+                if matches!(node.data.geometry, Geometry::Path { .. }) {
+                    points.extend(self.vertex_points(n).into_iter().map(|(_, p)| p));
+                }
+            }
+        }
+        let origin = self.pixel_origin(exclude.first().copied());
+        Box::new(Snapper::new(
+            rects,
+            guide_lines,
+            points,
+            self.snapping,
+            self.camera.zoom,
+            self.view_rect(),
+            origin,
+        ))
+    }
+
+    /// The whole-unit grid's origin: the node's artboard, else the active
+    /// one.
+    fn pixel_origin(&self, node: Option<NodeKey>) -> [f32; 2] {
+        let doc = self.editor.doc();
+        node.and_then(|n| doc.node(n))
+            .map(|n| n.artboard)
+            .or(doc.meta.active_artboard)
+            .and_then(|a| doc.artboard(a))
+            .map_or([0.0, 0.0], |a| a.data.position)
+    }
+
+    /// A path's vertices in canvas coordinates.
+    fn vertex_points(&self, node: NodeKey) -> Vec<(VertexRef, [f32; 2])> {
+        let Some(m) = self.node_matrix(node) else {
+            return Vec::new();
+        };
+        let Some(Geometry::Path { contours, .. }) =
+            self.editor.doc().node(node).map(|n| &n.data.geometry)
+        else {
+            return Vec::new();
+        };
+        contours
+            .iter()
+            .enumerate()
+            .flat_map(|(ci, c)| {
+                c.vertices.iter().enumerate().map(move |(i, v)| {
+                    let (x, y) = m.transform_point(v.x, v.y);
+                    (VertexRef::new(ci, i), [x, y])
+                })
+            })
+            .collect()
+    }
+
     fn drag_to(&mut self, p: Pointer) {
         let pos = p.pos();
         let Some(drag) = self.drag.take() else { return };
+        let mut marks = Vec::new();
         let drag = match drag {
             Drag::Pan { last } => {
                 self.camera.x -= (pos[0] - last[0]) / self.camera.zoom;
@@ -545,17 +1018,34 @@ impl Workspace {
                 self.view_moved();
                 Drag::Pan { last: pos }
             }
-            Drag::Move { start, grabs } => {
+            Drag::Move {
+                start,
+                grabs,
+                start_box,
+                snap,
+            } => {
                 let mut d = [
                     (pos[0] - start[0]) / self.camera.zoom,
                     (pos[1] - start[1]) / self.camera.zoom,
                 ];
+                let mut lock = None;
                 if p.shift {
                     // Lock to the main axis.
-                    if d[0].abs() > d[1].abs() {
-                        d[1] = 0.0;
-                    } else {
-                        d[0] = 0.0;
+                    lock = Some(if d[0].abs() > d[1].abs() { 1 } else { 0 });
+                    d[lock.expect("set")] = 0.0;
+                }
+                if let (Some(snap), Some(b), false) = (&snap, start_box, p.ctrl) {
+                    let moved = Rect::new(
+                        b.min[0] + d[0],
+                        b.min[1] + d[1],
+                        b.max[0] + d[0],
+                        b.max[1] + d[1],
+                    );
+                    let offset = snap.snap_box(&moved, &mut marks);
+                    for axis in 0..2 {
+                        if lock != Some(axis) {
+                            d[axis] += offset[axis];
+                        }
                     }
                 }
                 let result = self.editor.update(|tx| {
@@ -565,15 +1055,26 @@ impl Workspace {
                     Ok(())
                 });
                 self.report(result);
-                Drag::Move { start, grabs }
+                Drag::Move {
+                    start,
+                    grabs,
+                    start_box,
+                    snap,
+                }
             }
             Drag::Resize {
                 grab,
                 handle,
                 bounds,
                 to_local,
+                matrix,
+                snap,
             } => {
-                let (x, y) = to_local.transform_point(pos[0], pos[1]);
+                let mut target = pos;
+                if let (Some(snap), false) = (&snap, p.ctrl) {
+                    target = self.snap_handle(snap, &matrix, handle, pos, &mut marks);
+                }
+                let (x, y) = to_local.transform_point(target[0], target[1]);
                 let data = resized(&grab.data, &bounds, handle, [x, y], p.shift);
                 let result = self.editor.update(|tx| tx.set_node(grab.node, data));
                 self.report(result);
@@ -582,6 +1083,8 @@ impl Workspace {
                     handle,
                     bounds,
                     to_local,
+                    matrix,
+                    snap,
                 }
             }
             Drag::Rotate {
@@ -605,6 +1108,57 @@ impl Workspace {
                     start_angle,
                 }
             }
+            Drag::BoxResize {
+                items,
+                handle,
+                bounds,
+                snap,
+            } => {
+                let mut target = self.camera.to_canvas(pos);
+                if let (Some(snap), false) = (&snap, p.ctrl) {
+                    let screen = self.snap_handle(snap, &Mat2D::IDENTITY, handle, pos, &mut marks);
+                    target = self.camera.to_canvas(screen);
+                }
+                let (sx, sy, anchor) = box_factors(&bounds, handle, target, p.shift);
+                let result = self.editor.update(|tx| {
+                    for item in &items {
+                        tx.set_node(item.grab.node, box_scaled(item, anchor, sx, sy))?;
+                    }
+                    Ok(())
+                });
+                self.report(result);
+                Drag::BoxResize {
+                    items,
+                    handle,
+                    bounds,
+                    snap,
+                }
+            }
+            Drag::BoxRotate {
+                items,
+                center,
+                canvas_center,
+                start_angle,
+            } => {
+                let angle = (pos[1] - center[1]).atan2(pos[0] - center[0]);
+                let mut delta = (angle - start_angle).to_degrees();
+                if p.shift {
+                    delta = (delta / 15.0).round() * 15.0;
+                }
+                let result = self.editor.update(|tx| {
+                    for item in &items {
+                        tx.set_node(item.grab.node, box_rotated(item, canvas_center, delta))?;
+                    }
+                    Ok(())
+                });
+                self.report(result);
+                Drag::BoxRotate {
+                    items,
+                    center,
+                    canvas_center,
+                    start_angle,
+                }
+            }
             Drag::Marquee { start, base, .. } => {
                 let rect = rect_of(start, pos);
                 let mut nodes = base.clone();
@@ -621,23 +1175,84 @@ impl Workspace {
                     base,
                 }
             }
+            Drag::Draw(d) => Drag::Draw(self.draw_drag(d, p, &mut marks)),
+            Drag::Pen(d) => Drag::Pen(self.pen_drag(d, p, &mut marks)),
+            Drag::Points(d) => Drag::Points(self.points_drag(d, p, &mut marks)),
+            Drag::Handle(d) => Drag::Handle(self.handle_point_drag(d, p, &mut marks)),
+            Drag::VertexMarquee { start, base, .. } => {
+                self.vertex_marquee(start, pos, &base);
+                Drag::VertexMarquee {
+                    start,
+                    current: pos,
+                    base,
+                }
+            }
+            Drag::Guide(g) => Drag::Guide(self.guide_drag(g, p, &mut marks)),
             pending @ Drag::Pending { .. } => pending,
         };
+        self.snap_marks = marks;
+        self.needs_render = true;
         self.drag = Some(drag);
+    }
+
+    /// Snaps a dragged resize handle (screen `pos`) on the canvas axes it
+    /// moves along. `matrix` maps the box to the canvas (identity for a
+    /// selection box); boxes rotated in canvas space are not snapped.
+    fn snap_handle(
+        &self,
+        snap: &Snapper,
+        matrix: &Mat2D,
+        handle: usize,
+        pos: [f32; 2],
+        marks: &mut Vec<SnapMark>,
+    ) -> [f32; 2] {
+        const E: f32 = 1e-4;
+        let straight = matrix.b.abs() < E && matrix.c.abs() < E;
+        let swapped = matrix.a.abs() < E && matrix.d.abs() < E;
+        if !straight && !swapped {
+            return pos;
+        }
+        let (mut mx, mut my) = (handle % 4 != 1, handle % 4 != 3);
+        if swapped {
+            std::mem::swap(&mut mx, &mut my);
+        }
+        let mut q = self.camera.to_canvas(pos);
+        if mx {
+            q[0] = snap.snap_value(0, q[0], [q[1], q[1]], marks);
+        }
+        if my {
+            q[1] = snap.snap_value(1, q[1], [q[0], q[0]], marks);
+        }
+        self.camera.to_screen(q)
     }
 
     fn finish(&mut self, drag: Drag) {
         if drag.is_gesture() {
             self.editor.commit();
         }
-        if let Drag::Pending {
-            toggle: Some(node), ..
-        } = drag
-        {
-            let mut nodes = self.editor.selection().nodes.clone();
-            nodes.retain(|&n| n != node);
-            self.editor.select(Selection::nodes(nodes));
+        match drag {
+            Drag::Pending {
+                click: Some(Click::Deselect(node)),
+                ..
+            } => {
+                let mut nodes = self.editor.selection().nodes.clone();
+                nodes.retain(|&n| n != node);
+                self.editor.select(Selection::nodes(nodes));
+            }
+            Drag::Pending {
+                click: Some(Click::DeselectVertex(v)),
+                ..
+            } => {
+                let mut selection = self.editor.selection().clone();
+                selection.vertices.retain(|&r| r != v);
+                self.editor.select(selection);
+            }
+            Drag::Draw(d) => self.draw_finish(d),
+            Drag::Pen(d) => self.pen_finish(d),
+            Drag::Guide(g) => self.guide_finish(g),
+            _ => {}
         }
+        self.snap_marks.clear();
         self.needs_render = true;
         self.view_changed = true;
     }
@@ -647,11 +1262,13 @@ impl Workspace {
     pub fn undo(&mut self) {
         self.cancel_gestures();
         self.editor.undo();
+        self.resume_pen();
     }
 
     pub fn redo(&mut self) {
         self.cancel_gestures();
         self.editor.redo();
+        self.resume_pen();
     }
 
     /// Cancels a drag or a panel gesture in progress.
@@ -660,6 +1277,7 @@ impl Workspace {
             if drag.is_gesture() {
                 self.editor.cancel();
             }
+            self.snap_marks.clear();
             self.needs_render = true;
         }
         if std::mem::take(&mut self.panel_gesture) {
@@ -720,11 +1338,16 @@ impl Workspace {
         self.editor.apply(label, edit)
     }
 
-    /// Deletes the selected nodes, or the selected artboard.
+    /// Deletes the selected vertices (path editing), the selected nodes, or
+    /// the selected artboard.
     pub fn delete_selection(&mut self) {
         self.cancel_gestures();
         let selection = self.editor.selection().clone();
-        let result = if !selection.nodes.is_empty() {
+        let result = if let (Some(node), false) = (self.edit_path, selection.vertices.is_empty()) {
+            self.editor.apply("Delete points", |tx| {
+                tx.delete_vertices(node, &selection.vertices)
+            })
+        } else if !selection.nodes.is_empty() {
             self.editor
                 .apply("Delete", |tx| tx.delete_nodes(&selection.nodes))
         } else if let Some(artboard) = selection.artboard {
@@ -736,10 +1359,18 @@ impl Workspace {
         self.report(result);
     }
 
-    /// Moves the selection by `d` canvas units, as one undo step.
+    /// Moves the selected vertices (path editing) or nodes by `d` canvas
+    /// units, as one undo step.
     pub fn nudge(&mut self, d: [f32; 2]) {
         if self.drag.is_some() {
             return;
+        }
+        if let Some(node) = self.edit_path {
+            let refs = self.editor.selection().vertices.clone();
+            if !refs.is_empty() {
+                self.nudge_vertices(node, &refs, d);
+                return;
+            }
         }
         let grabs = self.grabs(&self.editor.selection().nodes.clone());
         if grabs.is_empty() {
@@ -754,8 +1385,18 @@ impl Workspace {
         self.report(result);
     }
 
-    /// Selects the siblings of the selection, or every top-level node.
+    /// Selects every vertex (path editing), else the siblings of the
+    /// selection, or every top-level node.
     pub fn select_all(&mut self) {
+        if let Some(node) = self.edit_path {
+            let refs = self
+                .vertex_points(node)
+                .into_iter()
+                .map(|(r, _)| r)
+                .collect();
+            self.editor.select(Selection::vertices(node, refs));
+            return;
+        }
         let doc = self.editor.doc();
         let nodes: Vec<NodeKey> = match self.editor.selection().nodes.first() {
             Some(&n) => {
@@ -831,10 +1472,26 @@ impl Workspace {
             .collect()
     }
 
+    /// The topmost artboard containing a canvas point.
+    fn artboard_at(&self, p: [f32; 2]) -> Option<ArtboardKey> {
+        let doc = self.editor.doc();
+        let all: Vec<_> = doc.artboards().collect();
+        all.into_iter()
+            .rev()
+            .find(|(_, a)| artboard_rect(a).contains(p))
+            .map(|(k, _)| k)
+    }
+
     fn locked(&self, key: NodeKey) -> bool {
         let doc = self.editor.doc();
         std::iter::successors(Some(key), |&k| doc.node(k).and_then(|n| n.parent))
             .any(|k| doc.node(k).is_some_and(|n| n.data.locked))
+    }
+
+    fn is_path(&self, key: Option<NodeKey>) -> bool {
+        key.and_then(|k| self.editor.doc().node(k))
+            .is_some_and(|n| matches!(n.data.geometry, Geometry::Path { .. }))
+            && key.is_some_and(|k| self.editor.doc().is_live_node(k))
     }
 
     /// The topmost unlocked shape under a screen point.
@@ -923,67 +1580,126 @@ impl Workspace {
             .collect()
     }
 
-    /// The single selected node's box, screen matrix and canvas matrix, when
-    /// it can be resized and rotated.
-    fn single_box(&self) -> Option<(NodeKey, Rect, Mat2D)> {
+    /// The selection's frame with handles: one node's box (rotated with it),
+    /// or the canvas box of several unlocked nodes.
+    fn frame(&self) -> Option<Frame> {
         let selection = self.editor.selection();
-        let [node] = selection.nodes[..] else {
-            return None;
-        };
-        if self.locked(node) {
-            return None;
+        match selection.nodes[..] {
+            [] => None,
+            [node] => {
+                if self.locked(node) {
+                    return None;
+                }
+                let rect = self.node_box(node)?;
+                let m = self.camera.matrix() * self.node_matrix(node)?;
+                (scale_of(&m) > 1e-6).then_some(Frame {
+                    rect,
+                    screen: m,
+                    single: Some(node),
+                })
+            }
+            _ => {
+                let nodes: Vec<NodeKey> = self
+                    .grabs(&selection.nodes)
+                    .iter()
+                    .map(|g| g.node)
+                    .collect();
+                let rect = nodes
+                    .iter()
+                    .filter_map(|&n| self.node_canvas_bounds(n))
+                    .reduce(|a, b| a.union(&b))?;
+                Some(Frame {
+                    rect,
+                    screen: self.camera.matrix(),
+                    single: None,
+                })
+            }
         }
-        let rect = self.node_box(node)?;
-        let m = self.camera.matrix() * self.node_matrix(node)?;
-        (scale_of(&m) > 1e-6).then_some((node, rect, m))
     }
 
     /// A resize or rotate drag for a handle under `pos`, if any.
     fn handle_drag(&self, pos: [f32; 2]) -> Option<Drag> {
-        if self.tool != Tool::Select || self.space {
+        if self.tool != Tool::Select || self.space || self.edit_path.is_some() {
             return None;
         }
-        let (node, rect, m) = self.single_box()?;
-        let points = handle_points(&rect);
-        let screen: Vec<[f32; 2]> = points
+        let frame = self.frame()?;
+        let rect = frame.rect;
+        let m = frame.screen;
+        let screen: Vec<[f32; 2]> = handle_points(&rect)
             .iter()
             .map(|&[x, y]| {
                 let (x, y) = m.transform_point(x, y);
                 [x, y]
             })
             .collect();
-        let grab = self.grabs(&[node]).pop()?;
         let to_local = m.invert()?;
-        for (handle, &h) in screen.iter().enumerate() {
-            if dist(h, pos) <= HANDLE_SIZE / 2.0 + 2.0 {
-                return Some(Drag::Resize {
-                    grab,
-                    handle,
-                    bounds: rect,
-                    to_local,
-                });
-            }
-        }
+        let handle = screen
+            .iter()
+            .position(|&h| dist(h, pos) <= HANDLE_SIZE / 2.0 + 2.0);
         let (lx, ly) = to_local.transform_point(pos[0], pos[1]);
         let outside = !rect.contains([lx, ly]);
         let near_corner = screen
             .iter()
             .step_by(2)
             .any(|&c| dist(c, pos) <= ROTATE_ZONE);
-        if outside && near_corner {
-            let local_center = [
-                (rect.min[0] + rect.max[0]) / 2.0,
-                (rect.min[1] + rect.max[1]) / 2.0,
-            ];
-            let (cx, cy) = m.transform_point(local_center[0], local_center[1]);
-            return Some(Drag::Rotate {
-                grab,
-                center: [cx, cy],
-                local_center,
-                start_angle: (pos[1] - cy).atan2(pos[0] - cx),
-            });
+        if handle.is_none() && !(outside && near_corner) {
+            return None;
         }
-        None
+        let local_center = [
+            (rect.min[0] + rect.max[0]) / 2.0,
+            (rect.min[1] + rect.max[1]) / 2.0,
+        ];
+        let (cx, cy) = m.transform_point(local_center[0], local_center[1]);
+        let start_angle = (pos[1] - cy).atan2(pos[0] - cx);
+        match frame.single {
+            Some(node) => {
+                let grab = self.grabs(&[node]).pop()?;
+                let matrix = self.node_matrix(node)?;
+                Some(match handle {
+                    Some(handle) => Drag::Resize {
+                        grab,
+                        handle,
+                        bounds: rect,
+                        to_local,
+                        matrix,
+                        snap: None,
+                    },
+                    None => Drag::Rotate {
+                        grab,
+                        center: [cx, cy],
+                        local_center,
+                        start_angle,
+                    },
+                })
+            }
+            None => {
+                let items: Vec<BoxItem> = self
+                    .grabs(&self.editor.selection().nodes)
+                    .into_iter()
+                    .filter_map(|grab| {
+                        Some(BoxItem {
+                            local_box: self.node_box(grab.node)?,
+                            matrix: self.node_matrix(grab.node)?,
+                            grab,
+                        })
+                    })
+                    .collect();
+                Some(match handle {
+                    Some(handle) => Drag::BoxResize {
+                        items,
+                        handle,
+                        bounds: rect,
+                        snap: None,
+                    },
+                    None => Drag::BoxRotate {
+                        items,
+                        center: [cx, cy],
+                        canvas_center: local_center,
+                        start_angle,
+                    },
+                })
+            }
+        }
     }
 
     /// Start data for moving `nodes`: unlocked ones, without those inside
@@ -1042,6 +1758,7 @@ impl Workspace {
                 if selected { 2.0 } else { 1.0 },
             ));
         }
+        self.guide_overlay(&mut items);
 
         if let Some(hover) = self.hover.filter(|h| !selection.nodes.contains(h)) {
             if let Some(path) = self.outline(hover) {
@@ -1054,33 +1771,62 @@ impl Workspace {
             }
         }
 
-        if let Some((_, rect, m)) = self.single_box() {
-            items.push(stroke(polygon(&corners(&rect, &m)), ACCENT, 1.0));
-            if !self.is_dragging() {
-                for [x, y] in handle_points(&rect) {
-                    let (x, y) = m.transform_point(x, y);
-                    let half = HANDLE_SIZE / 2.0;
-                    let square = snap_rect(Rect::new(x - half, y - half, x + half, y + half));
-                    items.push(OverlayItem {
-                        path: PathData::rect(square),
-                        fill: Some(WHITE),
-                        stroke: Some((ACCENT, 1.0)),
-                    });
+        let editing = self.edit_path.is_some() || self.tool == Tool::Pen;
+        if !editing {
+            if let Some(frame) = self.frame() {
+                let show_handles = !self.is_dragging() && self.tool == Tool::Select;
+                if frame.single.is_some() || show_handles || self.is_dragging() {
+                    items.push(stroke(
+                        polygon(&corners(&frame.rect, &frame.screen)),
+                        ACCENT,
+                        1.0,
+                    ));
+                }
+                if show_handles {
+                    for [x, y] in handle_points(&frame.rect) {
+                        let (x, y) = frame.screen.transform_point(x, y);
+                        let half = HANDLE_SIZE / 2.0;
+                        let square = snap_rect(Rect::new(x - half, y - half, x + half, y + half));
+                        items.push(OverlayItem {
+                            path: PathData::rect(square),
+                            fill: Some(WHITE),
+                            stroke: Some((ACCENT, 1.0)),
+                        });
+                    }
                 }
             }
-        } else if selection.nodes.len() > 1 {
-            if let Some(b) = self.selection_bounds() {
-                let rect = mapped_bounds(&b, &camera);
-                items.push(stroke(PathData::rect(snap_rect(rect)), ACCENT, 1.0));
+        }
+        self.path_overlay(&mut items);
+        self.draw_overlay(&mut items);
+
+        match &self.drag {
+            Some(Drag::Marquee { start, current, .. })
+            | Some(Drag::VertexMarquee { start, current, .. }) => {
+                items.push(OverlayItem {
+                    path: PathData::rect(snap_rect(rect_of(*start, *current))),
+                    fill: Some(ACCENT_FILL),
+                    stroke: Some((ACCENT, 1.0)),
+                });
             }
+            _ => {}
         }
 
-        if let Some(Drag::Marquee { start, current, .. }) = &self.drag {
-            items.push(OverlayItem {
-                path: PathData::rect(snap_rect(rect_of(*start, *current))),
-                fill: Some(ACCENT_FILL),
-                stroke: Some((ACCENT, 1.0)),
-            });
+        for mark in &self.snap_marks {
+            match *mark {
+                SnapMark::Line(a, b) => {
+                    let (a, b) = (self.camera.to_screen(a), self.camera.to_screen(b));
+                    items.push(stroke(segment(crisp(a), crisp(b)), SNAP, 1.0));
+                }
+                SnapMark::Point(p) => {
+                    let [x, y] = self.camera.to_screen(p);
+                    let mut path = PathData::default();
+                    path.move_to([x - 4.0, y - 4.0]);
+                    path.line_to([x + 4.0, y + 4.0]);
+                    path.move_to([x - 4.0, y + 4.0]);
+                    path.line_to([x + 4.0, y - 4.0]);
+                    items.push(stroke(path, SNAP, 1.0));
+                }
+            }
         }
         items
     }
@@ -1106,6 +1852,13 @@ fn artboard_rect(a: &Artboard) -> Rect {
     Rect::new(x, y, x + a.data.width, y + a.data.height)
 }
 
+fn guide_axis(axis: Axis) -> usize {
+    match axis {
+        Axis::X => 0,
+        Axis::Y => 1,
+    }
+}
+
 fn dist(a: [f32; 2], b: [f32; 2]) -> f32 {
     (a[0] - b[0]).hypot(a[1] - b[1])
 }
@@ -1125,12 +1878,23 @@ fn snap_rect(r: Rect) -> Rect {
     Rect::new(s(r.min[0]), s(r.min[1]), s(r.max[0]), s(r.max[1]))
 }
 
+fn crisp(p: [f32; 2]) -> [f32; 2] {
+    [p[0].round() + 0.5, p[1].round() + 0.5]
+}
+
 fn stroke(path: PathData, color: Rgba8, width: f32) -> OverlayItem {
     OverlayItem {
         path,
         fill: None,
         stroke: Some((color, width)),
     }
+}
+
+fn segment(a: [f32; 2], b: [f32; 2]) -> PathData {
+    let mut path = PathData::default();
+    path.move_to(a);
+    path.line_to(b);
+    path
 }
 
 fn polygon(points: &[[f32; 2]]) -> PathData {
@@ -1144,6 +1908,22 @@ fn polygon(points: &[[f32; 2]]) -> PathData {
     }
     path.close();
     path
+}
+
+/// A small square or circle centered on `p` (screen).
+fn marker(p: [f32; 2], size: f32, round: bool) -> PathData {
+    let half = size / 2.0;
+    if round {
+        let circle = build_path(&Shape::Ellipse { w: size, h: size }).expect("a shape");
+        crate::geom::map_path(&circle, &Mat2D::translate(p[0], p[1]))
+    } else {
+        PathData::rect(Rect::new(
+            p[0] - half,
+            p[1] - half,
+            p[0] + half,
+            p[1] + half,
+        ))
+    }
 }
 
 /// Handle positions on a box: corners clockwise from top-left with edge
@@ -1248,9 +2028,9 @@ fn linear(t: &Transform) -> Mat2D {
     )
 }
 
-/// `data` resized by dragging `handle` of its geometry box `b` to `q`
-/// (geometry space), keeping the opposite handle fixed.
-fn resized(data: &NodeData, b: &Rect, handle: usize, q: [f32; 2], keep_aspect: bool) -> NodeData {
+/// Scale factors for dragging `handle` of box `b` to `q`, keeping the
+/// opposite handle (returned as the anchor) fixed.
+fn box_factors(b: &Rect, handle: usize, q: [f32; 2], keep_aspect: bool) -> (f32, f32, [f32; 2]) {
     let points = handle_points(b);
     let h = points[handle % 8];
     let a = points[(handle + 4) % 8];
@@ -1278,10 +2058,20 @@ fn resized(data: &NodeData, b: &Rect, handle: usize, q: [f32; 2], keep_aspect: b
             s
         }
     };
-    let (sx, sy) = (floor(sx), floor(sy));
-    // Scaling around the anchor `a`, in geometry space.
-    let scale_about = |p: [f32; 2]| [a[0] + (p[0] - a[0]) * sx, a[1] + (p[1] - a[1]) * sy];
+    (floor(sx), floor(sy), a)
+}
 
+/// `data` resized by dragging `handle` of its geometry box `b` to `q`
+/// (geometry space), keeping the opposite handle fixed.
+fn resized(data: &NodeData, b: &Rect, handle: usize, q: [f32; 2], keep_aspect: bool) -> NodeData {
+    let (sx, sy, a) = box_factors(b, handle, q, keep_aspect);
+    scaled_about(data, b, a, sx, sy)
+}
+
+/// `data` scaled by `(sx, sy)` about `a`, in its geometry space (`b` is its
+/// geometry box).
+fn scaled_about(data: &NodeData, b: &Rect, a: [f32; 2], sx: f32, sy: f32) -> NodeData {
+    let scale_about = |p: [f32; 2]| [a[0] + (p[0] - a[0]) * sx, a[1] + (p[1] - a[1]) * sy];
     let mut out = data.clone();
     let t = data.transform;
     match &mut out.geometry {
@@ -1328,4 +2118,68 @@ fn rotated(data: &NodeData, center: [f32; 2], delta: f32) -> NodeData {
     out.transform.x += x0 - x1;
     out.transform.y += y0 - y1;
     out
+}
+
+fn box_center(item: &BoxItem) -> ([f32; 2], [f32; 2]) {
+    let b = &item.local_box;
+    let local = [(b.min[0] + b.max[0]) / 2.0, (b.min[1] + b.max[1]) / 2.0];
+    let (x, y) = item.matrix.transform_point(local[0], local[1]);
+    (local, [x, y])
+}
+
+/// `data` moved by `d` canvas units.
+fn shifted(item: &BoxItem, mut data: NodeData, d: [f32; 2]) -> NodeData {
+    let (dx, dy) = item.grab.parent_inverse.transform_point(d[0], d[1]);
+    data.transform.x += dx;
+    data.transform.y += dy;
+    data
+}
+
+/// A multi-selection item scaled by `(sx, sy)` about canvas point `anchor`:
+/// its center moves with the scale; its own axes take the factors exactly
+/// when they line up with the canvas, else the projected factors.
+fn box_scaled(item: &BoxItem, anchor: [f32; 2], sx: f32, sy: f32) -> NodeData {
+    const E: f32 = 1e-4;
+    let m = &item.matrix;
+    let (lx, ly) = if m.b.abs() < E && m.c.abs() < E {
+        (sx, sy)
+    } else if m.a.abs() < E && m.d.abs() < E {
+        (sy, sx)
+    } else {
+        let ux = m.a.hypot(m.b).max(1e-9);
+        let uy = m.c.hypot(m.d).max(1e-9);
+        (
+            (sx * m.a / ux).hypot(sy * m.b / ux),
+            (sx * m.c / uy).hypot(sy * m.d / uy),
+        )
+    };
+    let (local, center) = box_center(item);
+    let data = scaled_about(&item.grab.data, &item.local_box, local, lx, ly);
+    let target = [
+        anchor[0] + (center[0] - anchor[0]) * sx,
+        anchor[1] + (center[1] - anchor[1]) * sy,
+    ];
+    shifted(item, data, [target[0] - center[0], target[1] - center[1]])
+}
+
+/// A multi-selection item rotated by `delta` degrees around canvas point
+/// `pivot`.
+fn box_rotated(item: &BoxItem, pivot: [f32; 2], delta: f32) -> NodeData {
+    let (local, center) = box_center(item);
+    // Under a mirrored parent, a clockwise turn on the canvas is a
+    // counterclockwise one in the parent's space.
+    let p = &item.grab.parent_inverse;
+    let sign = if p.a * p.d - p.b * p.c < 0.0 {
+        -1.0
+    } else {
+        1.0
+    };
+    let data = rotated(&item.grab.data, local, delta * sign);
+    let (s, c) = delta.to_radians().sin_cos();
+    let v = [center[0] - pivot[0], center[1] - pivot[1]];
+    let target = [
+        pivot[0] + v[0] * c - v[1] * s,
+        pivot[1] + v[0] * s + v[1] * c,
+    ];
+    shifted(item, data, [target[0] - center[0], target[1] - center[1]])
 }

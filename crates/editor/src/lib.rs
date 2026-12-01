@@ -21,11 +21,18 @@ pub mod io;
 pub mod json;
 pub mod model;
 pub mod ops;
+pub mod path;
 mod projection;
+pub mod snap;
+mod structure;
 pub mod workspace;
 
 pub use changes::ChangeSet;
 pub use editor::{EditError, Editor, HISTORY_LIMIT, Selection, Tx};
 pub use model::*;
 pub use projection::{Projection, Update};
-pub use workspace::{Camera, CursorHint, OverlayItem, Pointer, Tool, Workspace};
+pub use snap::SnapSettings;
+pub use workspace::{
+    Camera, CursorHint, OverlayItem, Pointer, Tool, Workspace,
+    rulers::{RULER_SIZE, RulerItem, RulerRole},
+};

@@ -11,10 +11,15 @@ const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures");
 /// TWO_SHAPES at zoom 1 with the canvas origin at the screen's top-left:
 /// group `g` at (50, 0) holding rect `r` (40 x 20, centered); ellipse `e`
 /// (30 x 30) at (150, 50).
+/// Snapping is off unless a test turns it on.
 fn workspace(json: &str) -> Workspace {
     let mut ws = Workspace::new(Editor::open(json).unwrap());
     ws.set_viewport(400.0, 300.0);
     ws.camera = Camera::default();
+    ws.snapping = SnapSettings {
+        pixels: false,
+        objects: false,
+    };
     ws.take_changes();
     ws
 }

@@ -1,6 +1,14 @@
 export { Button, buttonVariants } from "./button";
 export { ColorField, type ColorFieldProps } from "./color-field";
 export {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuShortcut,
+  ContextMenuTrigger,
+} from "./context-menu";
+export {
   Dialog,
   DialogClose,
   DialogContent,
@@ -12,6 +20,7 @@ export {
 } from "./dialog";
 export {
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,

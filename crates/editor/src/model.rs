@@ -8,8 +8,8 @@
 
 use std::fmt;
 
-use animate_core::{Color, StrokeStyle};
-pub use animate_format::editor::{Guide, HandleMode, View};
+use animate_core::{Color, Mat2D, StrokeStyle};
+pub use animate_format::editor::{Axis, Guide, HandleMode, View};
 pub use animate_format::{FillRule, LoopMode, Transform};
 use slotmap::{SlotMap, new_key_type};
 
@@ -184,6 +184,32 @@ pub enum Geometry {
 pub struct Contour {
     pub closed: bool,
     pub vertices: Vec<Vertex>,
+}
+
+/// A vertex of a path by contour and position in it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct VertexRef {
+    pub contour: usize,
+    pub index: usize,
+}
+
+impl VertexRef {
+    pub fn new(contour: usize, index: usize) -> Self {
+        Self { contour, index }
+    }
+}
+
+/// A node's local matrix from its base transform.
+pub fn transform_matrix(t: &Transform) -> Mat2D {
+    Mat2D::compose(
+        t.x,
+        t.y,
+        t.rotation.to_radians(),
+        t.scale_x,
+        t.scale_y,
+        t.origin_x,
+        t.origin_y,
+    )
 }
 
 /// A path vertex; handles are relative to it.
@@ -465,6 +491,27 @@ impl Document {
             stack.extend(self.nodes[key].children.iter().rev());
         }
         out
+    }
+
+    /// A node's matrix to its artboard's space, from base values (what
+    /// Design mode shows).
+    pub fn world_matrix(&self, key: NodeKey) -> Mat2D {
+        let mut m = Mat2D::IDENTITY;
+        let mut current = Some(key);
+        while let Some(k) = current {
+            let node = &self.nodes[k];
+            m = transform_matrix(&node.data.transform) * m;
+            current = node.parent;
+        }
+        m
+    }
+
+    /// The matrix of the space a node's transform lives in (its parent's
+    /// world matrix, or identity at the root).
+    pub fn parent_matrix(&self, key: NodeKey) -> Mat2D {
+        self.nodes[key]
+            .parent
+            .map_or(Mat2D::IDENTITY, |p| self.world_matrix(p))
     }
 
     /// Keys of the node and all its descendants.

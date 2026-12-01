@@ -30,11 +30,22 @@ pub struct Selection {
     /// An artboard selected as a whole (its frame or its layers-panel row),
     /// when no node is.
     pub artboard: Option<ArtboardKey>,
+    /// Selected vertices of the one selected path (path edit mode).
+    pub vertices: Vec<VertexRef>,
 }
 
 impl Selection {
     pub fn is_empty(&self) -> bool {
         self.nodes.is_empty() && self.keys.is_empty() && self.artboard.is_none()
+    }
+
+    /// One path's vertices.
+    pub fn vertices(node: NodeKey, vertices: Vec<VertexRef>) -> Self {
+        Self {
+            nodes: vec![node],
+            vertices,
+            ..Self::default()
+        }
     }
 
     pub fn nodes(nodes: Vec<NodeKey>) -> Self {
@@ -55,6 +66,22 @@ impl Selection {
             .filter(|&a| doc.artboard(a).is_some_and(|a| a.attached));
         let mut seen = HashSet::new();
         self.nodes.retain(|&n| seen.insert(n));
+        match (&self.nodes[..], self.vertices.is_empty()) {
+            (_, true) => {}
+            ([node], false) => match &doc.nodes[*node].data.geometry {
+                Geometry::Path { contours, .. } => {
+                    self.vertices.retain(|r| {
+                        contours
+                            .get(r.contour)
+                            .is_some_and(|c| r.index < c.vertices.len())
+                    });
+                    self.vertices.sort();
+                    self.vertices.dedup();
+                }
+                _ => self.vertices.clear(),
+            },
+            _ => self.vertices.clear(),
+        }
         if !self.keys.is_empty() {
             let live: HashSet<KeyId> = doc
                 .artboards()

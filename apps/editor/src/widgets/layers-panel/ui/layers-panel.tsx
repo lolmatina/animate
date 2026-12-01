@@ -4,6 +4,7 @@ import type { MouseEvent } from "react";
 import { useArtboards } from "@/entities/artboard";
 import { NodeIcon, nodeLabel, useLayers, useNode, useNodeEditor } from "@/entities/node";
 import { useSelection } from "@/entities/selection";
+import { SelectionContextMenu } from "@/features/edit-structure";
 import { useLayerDrag, type DropPosition } from "@/features/reorder-layers";
 import { useEngine, type ArtboardInfo, type Key, type Layer } from "@/shared/engine";
 import { cn } from "@/shared/lib";
@@ -44,6 +45,7 @@ function LayerRow({
   selected,
   drop,
   onSelect,
+  onContextMenu,
   dragProps,
 }: {
   layer: Layer;
@@ -53,6 +55,8 @@ function LayerRow({
   selected: boolean;
   drop: DropPosition | null;
   onSelect: (e: MouseEvent) => void;
+  /** The context menu opens on this row. */
+  onContextMenu: () => void;
   dragProps: ReturnType<ReturnType<typeof useLayerDrag>["rowProps"]>;
 }) {
   // Name, visibility and lock change without a structure change.
@@ -61,63 +65,65 @@ function LayerRow({
   if (!node) return null;
   const isGroup = layer.children.length > 0 || node.type === "group";
   return (
-    <div
-      role="treeitem"
-      aria-selected={selected}
-      aria-expanded={isGroup ? expanded : undefined}
-      data-key={layer.key}
-      className={cn(
-        "group/row flex h-7 cursor-default items-center gap-1 rounded-sm pr-1",
-        selected ? "bg-selection/25" : "hover:bg-accent/60",
-        node.hidden && "text-muted-foreground",
-        drop && DROP_LINE[drop],
-      )}
-      style={{ paddingLeft: 4 + depth * INDENT }}
-      onClick={onSelect}
-      {...dragProps}
-    >
-      <button
-        type="button"
-        aria-label={expanded ? "Collapse" : "Expand"}
-        className={cn("grid size-4 place-items-center", !isGroup && "invisible")}
-        onClick={(e) => {
-          e.stopPropagation();
-          onToggle();
-        }}
-      >
-        <ChevronRight className={cn("size-3 transition-transform", expanded && "rotate-90")} />
-      </button>
-      <NodeIcon type={node.type} clip={node.clip} />
-      <span className="min-w-0 flex-1 truncate">{nodeLabel(node)}</span>
-      <button
-        type="button"
-        aria-label={node.hidden ? "Show" : "Hide"}
+    <SelectionContextMenu onOpen={onContextMenu}>
+      <div
+        role="treeitem"
+        aria-selected={selected}
+        aria-expanded={isGroup ? expanded : undefined}
+        data-key={layer.key}
         className={cn(
-          "grid size-5 place-items-center rounded-sm hover:bg-accent",
-          !node.hidden && "invisible group-hover/row:visible",
+          "group/row flex h-7 cursor-default items-center gap-1 rounded-sm pr-1",
+          selected ? "bg-selection/25" : "hover:bg-accent/60",
+          node.hidden && "text-muted-foreground",
+          drop && DROP_LINE[drop],
         )}
-        onClick={(e) => {
-          e.stopPropagation();
-          edit.commit({ hidden: !node.hidden }, node.hidden ? "Show" : "Hide");
-        }}
+        style={{ paddingLeft: 4 + depth * INDENT }}
+        onClick={onSelect}
+        {...dragProps}
       >
-        {node.hidden ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
-      </button>
-      <button
-        type="button"
-        aria-label={node.locked ? "Unlock" : "Lock"}
-        className={cn(
-          "grid size-5 place-items-center rounded-sm hover:bg-accent",
-          !node.locked && "invisible group-hover/row:visible",
-        )}
-        onClick={(e) => {
-          e.stopPropagation();
-          edit.commit({ locked: !node.locked }, node.locked ? "Unlock" : "Lock");
-        }}
-      >
-        {node.locked ? <Lock className="size-3.5" /> : <Unlock className="size-3.5" />}
-      </button>
-    </div>
+        <button
+          type="button"
+          aria-label={expanded ? "Collapse" : "Expand"}
+          className={cn("grid size-4 place-items-center", !isGroup && "invisible")}
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggle();
+          }}
+        >
+          <ChevronRight className={cn("size-3 transition-transform", expanded && "rotate-90")} />
+        </button>
+        <NodeIcon type={node.type} clip={node.clip} />
+        <span className="min-w-0 flex-1 truncate">{nodeLabel(node)}</span>
+        <button
+          type="button"
+          aria-label={node.hidden ? "Show" : "Hide"}
+          className={cn(
+            "grid size-5 place-items-center rounded-sm hover:bg-accent",
+            !node.hidden && "invisible group-hover/row:visible",
+          )}
+          onClick={(e) => {
+            e.stopPropagation();
+            edit.commit({ hidden: !node.hidden }, node.hidden ? "Show" : "Hide");
+          }}
+        >
+          {node.hidden ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
+        </button>
+        <button
+          type="button"
+          aria-label={node.locked ? "Unlock" : "Lock"}
+          className={cn(
+            "grid size-5 place-items-center rounded-sm hover:bg-accent",
+            !node.locked && "invisible group-hover/row:visible",
+          )}
+          onClick={(e) => {
+            e.stopPropagation();
+            edit.commit({ locked: !node.locked }, node.locked ? "Unlock" : "Lock");
+          }}
+        >
+          {node.locked ? <Lock className="size-3.5" /> : <Unlock className="size-3.5" />}
+        </button>
+      </div>
+    </SelectionContextMenu>
   );
 }
 
@@ -174,6 +180,10 @@ function ArtboardTree({ artboard }: { artboard: ArtboardInfo }) {
           selected={selected.has(layer.key)}
           drop={drag.target?.key === layer.key ? drag.target.position : null}
           onSelect={(e) => select(layer.key, e)}
+          onContextMenu={() => {
+            // Right-click on an unselected row acts on that row alone.
+            if (!selected.has(layer.key)) engine.apply([{ type: "select", nodes: [layer.key] }]);
+          }}
           dragProps={drag.rowProps(layer)}
         />
       ))}
