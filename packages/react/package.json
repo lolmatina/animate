@@ -1,0 +1,8 @@
+{
+  "name": "@ani-mate/react",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "React wrapper for the AniMate runtime. Implemented in phase 3."
+}

@@ -1,0 +1,7 @@
+{
+  "name": "@ani-mate/editor",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "AniMate editor web app (React + Vite). Implemented in phase 2."
+}

@@ -1,0 +1,12 @@
+[package]
+name = "animate-format"
+description = "AniMate file schema, encode/decode and version migrations."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "MIT"
+
+[dependencies]
+
+[lints]
+workspace = true

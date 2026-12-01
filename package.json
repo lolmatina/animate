@@ -1,0 +1,20 @@
+{
+  "name": "ani-mate",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.8.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build:wasm": "wasm-pack build crates/runtime-wasm --release --target web --out-dir ../../packages/runtime/wasm --out-name runtime",
+    "build:wasm:dev": "wasm-pack build crates/runtime-wasm --dev --target web --out-dir ../../packages/runtime/wasm --out-name runtime",
+    "dev": "pnpm build:wasm:dev && pnpm --filter @ani-mate/playground dev",
+    "build": "pnpm build:wasm && pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "size": "node scripts/check-size.mjs"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2"
+  }
+}

@@ -1,0 +1,12 @@
+[package]
+name = "animate-core"
+description = "AniMate scene graph, animation and state machine core. No browser dependencies."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "MIT"
+
+[dependencies]
+
+[lints]
+workspace = true

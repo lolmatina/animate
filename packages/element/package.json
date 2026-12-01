@@ -1,0 +1,8 @@
+{
+  "name": "@ani-mate/element",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "<ani-mate> web component. Implemented in phase 1."
+}

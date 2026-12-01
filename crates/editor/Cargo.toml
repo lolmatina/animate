@@ -1,0 +1,13 @@
+[package]
+name = "animate-editor"
+description = "AniMate editor document model, commands, undo/redo, tools. Never shipped in the runtime."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+# Editor license (MIT or MPL-2.0) is not decided yet.
+
+[dependencies]
+
+[lints]
+workspace = true

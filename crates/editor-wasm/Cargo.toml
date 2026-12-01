@@ -1,0 +1,16 @@
+[package]
+name = "animate-editor-wasm"
+description = "wasm-bindgen bindings for the AniMate editor."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+wasm-bindgen.workspace = true
+
+[lints]
+workspace = true
