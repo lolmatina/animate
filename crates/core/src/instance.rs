@@ -74,6 +74,29 @@ impl Instance {
         &self.artboard
     }
 
+    /// The template, for an editor patching base values in place. Clones it
+    /// first if it is shared. Changes must keep its shape (node count, paint
+    /// and stop ranges, animations and their tracks); call
+    /// [`Instance::refresh`] afterwards.
+    pub fn artboard_mut(&mut self) -> &mut Artboard {
+        Rc::make_mut(&mut self.artboard)
+    }
+
+    /// Re-reads every base value from the template and re-applies the
+    /// current animation at the current time, keeping the play state.
+    pub fn refresh(&mut self) {
+        let artboard = &self.artboard;
+        for (current, base) in self.props.iter_mut().zip(&artboard.nodes.props) {
+            current.copy_from_slice(base);
+        }
+        self.paints.copy_from_slice(&artboard.paints);
+        self.stops.copy_from_slice(&artboard.stops);
+        self.local_dirty.fill(true);
+        self.needs_redraw = true;
+        self.apply();
+        self.update_world();
+    }
+
     /// Switches to animation `index` at time 0, keeping the play state.
     /// Properties go back to their base values first, so nothing animated by
     /// the previous animation lingers. Out-of-range indices select nothing.
@@ -406,6 +429,20 @@ mod tests {
         assert!(!inst.needs_redraw());
         inst.seek(0.5);
         assert!(inst.needs_redraw());
+    }
+
+    #[test]
+    fn refresh_applies_patched_base_values() {
+        let mut inst = instance("oneShot");
+        inst.seek(0.5);
+        // The group's x is not animated; the rect's x is.
+        inst.artboard_mut().nodes.props[NodeProp::X as usize][0] = 20.0;
+        inst.artboard_mut().nodes.props[NodeProp::Y as usize][1] = 7.0;
+        inst.refresh();
+        assert_eq!(inst.time(), 0.5);
+        assert_eq!(rect_x(&inst), 50.0);
+        let world = inst.world_transform(NodeId(1));
+        assert_eq!(world.transform_point(0.0, 0.0), (70.0, 7.0));
     }
 
     #[test]

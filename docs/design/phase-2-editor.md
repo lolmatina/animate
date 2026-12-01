@@ -1,6 +1,6 @@
 # Phase 2 design: Minimal editor
 
-Status: **approved; milestone 1 done** (section 10). Goal of Phase 2 (from the README roadmap): draw and animate in a browser editor, and export files the Phase 1 runtime plays.
+Status: **approved; milestones 1–2 done** (section 10). Goal of Phase 2 (from the README roadmap): draw and animate in a browser editor, and export files the Phase 1 runtime plays.
 
 This doc records the hard-to-change decisions for Phase 2 and the milestones to implement them. Decisions marked **Agreed** were discussed one by one before the doc was written. Decisions marked **Proposed** are details that follow from them and are approved with the doc as a whole. As in Phase 1, when implementation changes a decision (sizes, timings), the change is recorded in the section it affects.
 
@@ -53,7 +53,18 @@ The preview uses the runtime's own evaluation and rendering ("one engine everywh
 
 Hidden nodes are left out of the projection and out of export (section 7.2), so what you see is what you export.
 
-### 1.3 Design and Animate modes — Agreed
+### 1.3 Settled in milestone 2
+
+- **Never removed.** Slot maps (`slotmap` crate) hold artboards, nodes and animations; deleting only **detaches** an item (`attached = false`, out of its parent's list) and undo attaches it again. So keys held by tracks, selection and history stay valid without a remove/re-insert op. A node's subtree stays intact while it is detached. Detached items are never saved, exported or projected; nothing frees them yet (they cost memory only for what was deleted in a session).
+- **Colors are `Rgba8`** (8 bits per channel), the file's precision, so colors round-trip exactly and compare exactly. Keyframe IDs are `KeyId(u64)` from a document counter.
+- **Projection rebuilds go through the export path:** document → `animate_format` types (hidden nodes left out) → `animate_core::load`. The loader is the only validator of structure, and export and projection cannot disagree. Value and geometry edits patch the template through two small `animate-core` additions, `Instance::artboard_mut` (`Rc::make_mut`) and `Instance::refresh` (re-read base values, re-apply the animation at the current time); `Instance` derives nothing new and the runtime's size is unchanged (LTO drops them). Commands check values with the loader's rules, because patches skip the loader.
+- **How `SetNode` is classified:** a change of ID, `hidden`, `clip`, geometry kind, or paint layout (count, kind or stop count of fills and strokes) is structural (rebuild); a change of geometry values patches that node's shape and reports it in `Projection::take_geometry_changes` (the renderer rebuilds that path in milestone 3); transform, opacity and paint values patch in place; name, `locked` and `expanded` touch nothing.
+- **Every edit is checked by loading.** If an edit's result fails to load (for example, removing a fill that a track animates), the transaction is rolled back and the error returned (`EditError::Load`, with the runtime's message); a failed gesture update keeps the previous update.
+- **Change sets** are computed per step and used twice: to sync the projections (so pending changes are never re-applied) and merged into what the host takes with `take_changes`. They use document keys; the wasm boundary maps them to the string IDs of section 3 in milestone 3.
+- **Dirty state** compares the newest undoable transaction's serial with the one at the last save; dropping the saved state off the 500-step history makes the document dirty for good.
+- **Measured** (native, release, `cargo run --release -p animate-editor --example bench`, 1,000 nodes and 300 tracks): open 5.6 ms, value or geometry edit 0.03 ms, gesture update 0.03 ms, structural edit (rebuild) 1.5 ms, undo + redo 0.06 ms, save 3.3 ms, export with load check 4.7 ms (medians). Wasm will be slower; milestone 9 measures in the browser.
+
+### 1.4 Design and Animate modes — Agreed
 
 - **Design mode** edits base values.
 - **Animate mode** is entered by selecting a timeline. Every change to an animatable property creates or updates the key at the playhead (and creates the track if needed). The canvas shows the animation evaluated at the playhead.
@@ -80,6 +91,8 @@ Hidden nodes are left out of the projection and out of export (section 7.2), so 
 
 - Unit tests per op: apply then inverse gives back an equal document.
 - A randomized test (seeded, dev-only `proptest`) runs long random op and command sequences, undoes all of them, checks the document is equal to the start, redoes all, and checks it is equal to the end.
+
+As implemented in milestone 2 (`crates/editor/tests`): "equal" compares saved project files. The randomized test mixes commands, gestures (committed and cancelled), undo, redo and animation switches, and after every step checks that each incrementally patched projection equals one built from scratch, and that a refused edit left the project file unchanged; a deterministic run checks that every kind of step mostly succeeds, so the test is not mostly exercising rollbacks. Gestures take `begin`/`update`/`commit`/`cancel`; an update re-runs its edit from the state before the gesture.
 
 ## 3. Editor ↔ wasm boundary — Agreed: tools in Rust, JSON in, change sets out
 
@@ -291,7 +304,7 @@ The benchmark document is generated by a script (checked in), not hand-written.
 Each milestone ends with all CI checks green and a visual check in the browser (CLAUDE.md working notes).
 
 1. ✅ **Format: clips and contours.** `contours` and `clip` in `animate-format` and the `animate-core` loader; multi-contour `build_path`; `Renderer::push_clip`/`pop_clip` in `Scene`, GL and Canvas2D; artboard clipping in `Scene` (section 6.4); fixtures, goldens, Windows snapshots, parity; `editor` feature with `Serialize` and extension keys. Measured runtime size and stress test (section 6.3).
-2. **Editor core (native).** `animate-editor` document, ops, transactions, history, selection, projection, open/save/export serialization; randomized undo test; projection-equivalence tests over all fixtures. No UI.
+2. ✅ **Editor core (native).** `animate-editor` document, ops, transactions, history, selection, projection, open/save/export serialization; randomized undo test; projection-equivalence tests over all fixtures. No UI. Settled details and timings in section 1.3. Commands so far: artboards, nodes (add, set, delete, move), animations, keys and tracks; the rest (group, align, clip, paste...) come with the tools that use them.
 3. **App shell and viewport.** `apps/editor` scaffold (Vite, React, Tailwind, shadcn, FSD + Steiger), `editor-wasm` bindings and change-set store, WebGL2 infinite canvas with all artboards, pan/zoom, overlay, select/move/resize/rotate and marquee, layers panel, inspector (transform, opacity, fills, strokes, gradients), artboard list, undo/redo, core shortcuts.
 4. **Persistence and export.** ProjectStore with IndexedDB autosave, home page, open/save with File System Access and fallbacks, `.anim` export with load check.
 5. **Drawing tools.** Rectangle and ellipse tools, pen tool and path editing (handle modes, contours), group/ungroup, make clip/release, snapping with the R-tree (pixels, objects, artboards), rulers and guides with guide snapping.

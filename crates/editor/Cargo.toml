@@ -8,6 +8,12 @@ publish = false
 # Editor license (MIT or MPL-2.0) is not decided yet.
 
 [dependencies]
+animate-core.workspace = true
+animate-format = { workspace = true, features = ["editor"] }
+slotmap.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
 
 [lints]
 workspace = true

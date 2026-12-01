@@ -1,4 +1,27 @@
-//! AniMate editor: document model, commands, undo/redo, selection, tools,
-//! snapping and spatial index. Editor only, never shipped in the runtime.
+//! AniMate editor core: document model, ops and commands, undo/redo,
+//! selection, the runtime projection, and project/runtime file I/O. Editor
+//! only, never a dependency of the runtime. Native and testable; the browser
+//! bindings are in `animate-editor-wasm`.
 //!
-//! Empty in phase 0. Implemented in phase 2.
+//! See `docs/design/phase-2-editor.md`:
+//! - [`model`]: the [`Document`], with stable keys (§1.1).
+//! - [`ops`]: primitive edits that return their inverse (§2.1).
+//! - [`Editor`]: transactions, gestures, history and selection (§2).
+//! - [`commands`]: checked high-level edits on a transaction.
+//! - [`Projection`]: the document as an `animate_core` template and instance
+//!   per artboard (§1.2).
+//! - [`io`]: open, save (project file) and export (runtime file) (§7).
+//! - [`ChangeSet`]: what changed, for the host (§3).
+
+mod changes;
+pub mod commands;
+mod editor;
+pub mod io;
+pub mod model;
+pub mod ops;
+mod projection;
+
+pub use changes::ChangeSet;
+pub use editor::{EditError, Editor, HISTORY_LIMIT, Selection, Tx};
+pub use model::*;
+pub use projection::{Projection, Update};

@@ -1,0 +1,128 @@
+//! Editor core timings on a generated document (local only, not in CI):
+//! `cargo run --release -p animate-editor --example bench`.
+//!
+//! 1,000 nodes (10 groups of 99 shapes, rects, ellipses and paths), one
+//! animation with 300 tracks. Measures opening, a value edit (patched), a
+//! geometry edit (patched, one path), a structural edit (projection rebuilt),
+//! a drag gesture update, undo, save and export.
+
+use std::{fmt::Write, time::Instant};
+
+use animate_editor::*;
+
+fn document() -> String {
+    let mut nodes = String::new();
+    let mut tracks = String::new();
+    for g in 0..10 {
+        write!(
+            nodes,
+            r#"{{ "id": "g{g}", "type": "group", "transform": {{ "x": {} }} }},"#,
+            g * 50
+        )
+        .unwrap();
+        for i in 0..99 {
+            let id = format!("s{g}_{i}");
+            let shape = match i % 3 {
+                0 => r#""type": "rect", "w": 20, "h": 10, "r": 2"#.to_owned(),
+                1 => r#""type": "ellipse", "w": 12, "h": 12"#.to_owned(),
+                _ => r#""type": "path", "contours": [{ "closed": true, "vertices": [{ "x": 0, "y": 0, "out": [5, 0] }, { "x": 10, "y": 3 }, { "x": 2, "y": 9, "in": [0, 4] }] }]"#.to_owned(),
+            };
+            write!(
+                nodes,
+                r##"{{ "id": "{id}", "parent": "g{g}", {shape}, "transform": {{ "x": {i}, "y": {g} }},
+                   "fills": [{{ "type": "solid", "color": "#336699" }}],
+                   "strokes": [{{ "type": "solid", "color": "#000000", "width": 1 }}] }},"##
+            )
+            .unwrap();
+            if i % 33 < 10 {
+                write!(
+                    tracks,
+                    r#"{{ "node": "{id}", "prop": "rotation", "keys": [{{ "t": 0, "v": 0, "ease": [0.4, 0, 0.2, 1] }}, {{ "t": 1, "v": 90 }}] }},"#
+                )
+                .unwrap();
+            }
+        }
+    }
+    nodes.pop();
+    tracks.pop();
+    format!(
+        r#"{{ "version": 1, "artboards": [{{ "id": "ab", "name": "Bench", "width": 800, "height": 600,
+            "nodes": [{nodes}],
+            "animations": [{{ "id": "a", "name": "spin", "duration": 1, "loop": "loop", "tracks": [{tracks}] }}] }}] }}"#
+    )
+}
+
+fn time<R>(label: &str, runs: u32, mut f: impl FnMut() -> R) {
+    let mut samples: Vec<f64> = (0..runs)
+        .map(|_| {
+            let start = Instant::now();
+            std::hint::black_box(f());
+            start.elapsed().as_secs_f64() * 1000.0
+        })
+        .collect();
+    samples.sort_by(f64::total_cmp);
+    let median = samples[samples.len() / 2];
+    let p95 = samples[samples.len() * 95 / 100];
+    println!("{label:<28} median {median:7.3} ms   p95 {p95:7.3} ms");
+}
+
+fn main() {
+    let json = document();
+    let mut editor = Editor::open(&json).unwrap();
+    let artboard = editor.doc().artboards().next().unwrap().0;
+    let animation = editor.doc().artboard(artboard).unwrap().animations[0];
+    editor.show_animation(artboard, Some(animation), 0.5);
+    let nodes = editor.doc().preorder(artboard);
+    let rect = nodes[1];
+    let path = nodes[3];
+    println!(
+        "{} nodes, {} tracks",
+        nodes.len(),
+        editor.doc().animation(animation).unwrap().tracks.len()
+    );
+
+    time("open", 20, || Editor::open(&json).unwrap());
+
+    let base = editor.doc().node(rect).unwrap().data.clone();
+    let mut n = 0.0;
+    time("value edit (patch)", 200, || {
+        n += 1.0;
+        let mut data = base.clone();
+        data.transform.x = n;
+        editor.apply("Move", |tx| tx.set_node(rect, data)).unwrap();
+    });
+
+    let path_data = editor.doc().node(path).unwrap().data.clone();
+    time("geometry edit (patch)", 200, || {
+        n += 1.0;
+        let mut data = path_data.clone();
+        if let Geometry::Path { contours, .. } = &mut data.geometry {
+            contours[0].vertices[0].x = n;
+        }
+        editor
+            .apply("Edit path", |tx| tx.set_node(path, data))
+            .unwrap();
+    });
+
+    time("structural edit (rebuild)", 50, || {
+        let mut data = base.clone();
+        data.hidden = !editor.doc().node(rect).unwrap().data.hidden;
+        editor.apply("Hide", |tx| tx.set_node(rect, data)).unwrap();
+    });
+
+    editor.begin("Drag");
+    time("gesture update (patch)", 200, || {
+        n += 1.0;
+        let mut data = base.clone();
+        data.transform.y = n;
+        editor.update(|tx| tx.set_node(rect, data)).unwrap();
+    });
+    editor.commit();
+
+    time("undo + redo (patch)", 100, || {
+        editor.undo();
+        editor.redo();
+    });
+    time("save", 20, || editor.save());
+    time("export (with load check)", 20, || editor.export().unwrap());
+}
