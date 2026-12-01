@@ -11,30 +11,26 @@ const fixtures = Object.fromEntries(
   ).map(([path, json]) => [path.split("/").pop()!.replace(".json", ""), json]),
 );
 
-const canvas = document.querySelector<HTMLCanvasElement>("#stage")!;
+const renderers = ["canvas2d", "webgl2"];
+
+let canvas = document.querySelector<HTMLCanvasElement>("#stage")!;
 const hud = document.querySelector<HTMLDivElement>("#hud")!;
 const fixtureSelect = document.querySelector<HTMLSelectElement>("#fixture")!;
 const animationSelect = document.querySelector<HTMLSelectElement>("#animation")!;
+const rendererSelect = document.querySelector<HTMLSelectElement>("#renderer")!;
+
+/** The URL hash is `#fixture` or `#fixture/renderer` (default canvas2d). */
+function readHash(): { fixture: string; renderer: string } {
+  const [fixture = "", renderer = ""] = decodeURIComponent(location.hash.slice(1)).split("/");
+  return {
+    fixture: fixture in fixtures ? fixture : "button",
+    renderer: renderers.includes(renderer) ? renderer : "canvas2d",
+  };
+}
 
 async function main() {
   await init();
   let player: Player | undefined;
-
-  const load = (name: string) => {
-    player?.free();
-    player = undefined;
-    player = new Player(canvas, fixtures[name]!);
-    player.resize(canvas.width, canvas.height);
-    animationSelect.replaceChildren(
-      ...player.animations().map((n, i) => new Option(n, String(i))),
-    );
-    location.hash = name;
-  };
-
-  fixtureSelect.replaceChildren(...Object.keys(fixtures).map((n) => new Option(n)));
-  fixtureSelect.value = decodeURIComponent(location.hash.slice(1)) || "button";
-  fixtureSelect.onchange = () => load(fixtureSelect.value);
-  animationSelect.onchange = () => player?.play(Number(animationSelect.value));
 
   // Keep the backing store in device pixels.
   const resize = () => {
@@ -47,11 +43,40 @@ async function main() {
       player?.resize(w, h);
     }
   };
-  new ResizeObserver(resize).observe(canvas);
-  resize();
-  load(fixtureSelect.value);
+  const observer = new ResizeObserver(resize);
 
-  // FPS and per-frame cost (time spent in WASM + GL calls on the main thread).
+  const load = () => {
+    const fixture = fixtureSelect.value;
+    const renderer = rendererSelect.value;
+    player?.free();
+    player = undefined;
+    // A canvas keeps the first context type it was given, so every load
+    // starts from a fresh canvas.
+    const fresh = canvas.cloneNode() as HTMLCanvasElement;
+    observer.unobserve(canvas);
+    canvas.replaceWith(fresh);
+    canvas = fresh;
+    observer.observe(canvas);
+    resize();
+    player = new Player(canvas, fixtures[fixture]!, renderer);
+    player.resize(canvas.width, canvas.height);
+    animationSelect.replaceChildren(
+      ...player.animations().map((n, i) => new Option(n, String(i))),
+    );
+    history.replaceState(null, "", renderer === "canvas2d" ? `#${fixture}` : `#${fixture}/${renderer}`);
+  };
+
+  const { fixture, renderer } = readHash();
+  fixtureSelect.replaceChildren(...Object.keys(fixtures).map((n) => new Option(n)));
+  fixtureSelect.value = fixture;
+  rendererSelect.value = renderer;
+  fixtureSelect.onchange = load;
+  rendererSelect.onchange = load;
+  animationSelect.onchange = () => player?.play(Number(animationSelect.value));
+  load();
+
+  // FPS and per-frame cost (time spent in WASM + canvas/GL calls on the main
+  // thread).
   let frames = 0;
   let workMs = 0;
   let windowStart = performance.now();
@@ -75,7 +100,8 @@ async function main() {
       hud.textContent =
         `fps   ${fps.toFixed(1)}\n` +
         `frame ${(workMs / frames).toFixed(3)} ms\n` +
-        `size  ${canvas.width}×${canvas.height}`;
+        `size  ${canvas.width}×${canvas.height}\n` +
+        `via   ${rendererSelect.value}`;
       frames = 0;
       workMs = 0;
       windowStart = now;

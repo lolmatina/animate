@@ -5,6 +5,7 @@ members = [
     "crates/core",
     "crates/geometry",
     "crates/render",
+    "crates/render-canvas2d",
     "crates/editor",
     "crates/runtime-wasm",
     "crates/editor-wasm",
@@ -17,12 +18,13 @@ rust-version = "1.85"
 
 [workspace.dependencies]
 # Internal crates are added here as they gain dependents.
-# Allowed direction: format, core <- geometry <- render <- runtime-wasm;
+# Allowed direction: format, core <- geometry <- render, render-canvas2d <- runtime-wasm;
 # editor depends on core/geometry and is never a dependency of the runtime.
 animate-core = { path = "crates/core" }
 animate-format = { path = "crates/format" }
 animate-geometry = { path = "crates/geometry" }
 animate-render = { path = "crates/render" }
+animate-render-canvas2d = { path = "crates/render-canvas2d" }
 
 glow = "0.16"
 lyon_tessellation = "1"
@@ -37,7 +39,7 @@ unsafe_op_in_unsafe_fn = "deny"
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
 
-# Size matters for the runtime (budget: 150 KB gzipped).
+# Size matters for the runtime (budget: 200 KB gzipped).
 [profile.release]
 opt-level = "z"
 lto = true

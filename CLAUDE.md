@@ -5,7 +5,7 @@ Context for Claude Code sessions. [README.md](README.md) holds the vision, featu
 ## Status
 
 - **Phase 0 (Foundations): done.** Workspace scaffold, WASM + WebGL2 prototype, size check, and CI all pass on GitHub.
-- **Phase 1 (Runtime): in progress.** Design: [docs/design/phase-1-runtime.md](docs/design/phase-1-runtime.md) (approved). Milestones 1 (format + evaluation) and 2 (geometry, `Renderer` trait, WebGL2) are done; next is milestone 3 (Canvas2D backend).
+- **Phase 1 (Runtime): in progress.** Design: [docs/design/phase-1-runtime.md](docs/design/phase-1-runtime.md) (approved). Milestones 1 (format + evaluation), 2 (geometry, `Renderer` trait, WebGL2) and 3 (Canvas2D backend) are done; next is milestone 4 (runtime API and scheduler, design doc §5). Open items are in the design doc's section 9.
 
 What exists now:
 
@@ -16,12 +16,13 @@ What exists now:
 | `fixtures/` | Hand-written valid files with `.golden` evaluation dumps, and `invalid/` files with expected error messages. |
 | `crates/geometry` (`animate-geometry`) | `build_path` (shape → `PathData`), `Rect`, `lyon` tessellation (`fill_mesh`, `stroke_mesh`). Unit tests check mesh areas. |
 | `crates/render` (`animate-render`) | `Renderer` trait (`PathId` handles, `draw_path`, `push_layer`/`pop_layer`), `Scene` (paint-order walk with the group-opacity layer rule), `GlRenderer` (cached meshes with scale-based tolerance, stencil strokes, gradient ramps, MSAA layer surfaces). Golden draw-command tests write `fixtures/*.draw.golden`. |
-| `crates/runtime-wasm` | `Player`: plays a file's first artboard on a WebGL2 canvas (contain fit). **Temporary scaffolding**, replaced by the `Engine` API in milestone 4. |
+| `crates/render-canvas2d` (`animate-render-canvas2d`) | `CanvasRenderer` (wasm32 only): cached `Path2D`s, value-keyed style cache (color strings, `CanvasGradient`s), per-context state cache to skip unchanged setters, frame-sized `<canvas>` layer surfaces pooled per depth. Checked in the browser against GL; no native tests. |
+| `crates/runtime-wasm` | `Player`: plays a file's first artboard on a canvas with `"canvas2d"` or `"webgl2"` (contain fit). **Temporary scaffolding**, replaced by the `Engine` API in milestone 4. |
 | `crates/editor`, `editor-wasm` | Empty stubs. |
 | `packages/runtime` (`@ani-mate/runtime`) | Loads the wasm once (`init()`) and re-exports `Player`. `exports` points at `src/index.ts` (no build step yet). |
 | `packages/element`, `packages/react`, `apps/editor` | `package.json` stubs only. |
-| `apps/playground` | Vite page with fixture and animation pickers (URL hash selects the fixture) that drives `Player` from a `requestAnimationFrame` loop, with an FPS/frame-time HUD. |
-| `scripts/check-size.mjs` | Fails if gzipped `runtime_bg.wasm` + `runtime.js` exceed 200 KB (raised from 150 KB in Phase 1 to fit `lyon` and the serde loader). Current total: about 138 KB. |
+| `apps/playground` | Vite page with fixture, animation and renderer pickers (URL hash `#fixture` or `#fixture/webgl2`; Canvas2D by default; each load uses a fresh canvas) that drives `Player` from a `requestAnimationFrame` loop, with an FPS/frame-time HUD. |
+| `scripts/check-size.mjs` | Fails if gzipped `runtime_bg.wasm` + `runtime.js` exceed 200 KB (raised from 150 KB in Phase 1 to fit `lyon` and the serde loader). Current total: about 144 KB. |
 | `.github/workflows/ci.yml` | `rust` job (fmt, clippy native + wasm32, test) and `web` job (wasm build, size, typecheck, playground build). |
 
 ## Workflow rules
@@ -42,7 +43,7 @@ pnpm typecheck           # tsc in every package
 pnpm build               # release wasm + all package builds
 cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
-cargo clippy -p animate-runtime-wasm -p animate-editor-wasm --target wasm32-unknown-unknown -- -D warnings
+cargo clippy -p animate-runtime-wasm -p animate-render-canvas2d -p animate-editor-wasm --target wasm32-unknown-unknown -- -D warnings
 cargo test --workspace
 ```
 
@@ -51,9 +52,10 @@ Run all of the above checks before saying work is done. CI runs the same ones.
 ## Conventions and gotchas
 
 - **Crate names are `animate-*`** (folders stay `crates/core` and so on). A crate named `core` clashes with Rust's built-in `core` library.
-- **`core`, `geometry`, `render` and `format` must not depend on web-sys/js-sys/wasm-bindgen.** Browser-specific code lives only in `*-wasm` crates. Backends receive an already created context (for example `glow::Context`).
-- **Dependency direction:** `format`, `core` ← `geometry` ← `render` ← `runtime-wasm`. `editor` may depend on core/geometry but must never be a dependency of the runtime.
-- **`runtime-wasm` is `#![cfg(target_arch = "wasm32")]`** and its dependencies are under `[target.'cfg(target_arch = "wasm32")'.dependencies]`, so `cargo test --workspace` works natively. Keep it that way, and keep the wasm32 clippy step.
+- **`core`, `geometry`, `render` and `format` must not depend on web-sys/js-sys/wasm-bindgen.** Browser-specific code lives only in `render-canvas2d` and the `*-wasm` crates. Backends receive an already created context (for example `glow::Context`, `CanvasRenderingContext2d`).
+- **Dependency direction:** `format`, `core` ← `geometry` ← `render` ← `render-canvas2d`; `render`, `render-canvas2d` ← `runtime-wasm`. `editor` may depend on core/geometry but must never be a dependency of the runtime.
+- **`runtime-wasm` and `render-canvas2d` are `#![cfg(target_arch = "wasm32")]`** and their dependencies are under `[target.'cfg(target_arch = "wasm32")'.dependencies]`, so `cargo test --workspace` works natively. Keep it that way, and keep both in the wasm32 clippy step.
+- **Backend parity:** both renderers must produce the same pixels up to anti-aliasing. Shared color rules live in `animate-render` (`gradient_color`; straight-alpha interpolation). When a Canvas2D rule differs from GL (degenerate gradients, out-of-range offsets), the Canvas2D backend adapts to GL.
 - **Cargo warns about unused dependencies** (`cargo::unused_dependencies`). Add a dependency (and its `[workspace.dependencies]` entry) only when code uses it.
 - **wasm-opt needs `--enable-*` flags** for features rustc emits by default (bulk-memory, sign-ext and others). They are in `crates/runtime-wasm/Cargo.toml` under `[package.metadata.wasm-pack.profile.release]`. Copy them for any new wasm crate.
 - **Do not set `strip = true`** in the release profile. wasm-bindgen needs the `target_features` section, and wasm-opt strips afterwards.
@@ -64,16 +66,10 @@ Run all of the above checks before saying work is done. CI runs the same ones.
 - **Toolchain:** `rust-toolchain.toml` pins stable plus the wasm32 target. JS: Node 22+, pnpm 11, TypeScript 7, Vite 8. Shared TS options are in `tsconfig.base.json` (strict, `noUncheckedIndexedAccess`, `verbatimModuleSyntax`).
 - **Windows:** if `cargo` or `wasm-pack` is "not recognized" in a VS Code terminal, VS Code was started before Rust was installed. Restart VS Code fully, or prepend `$env:USERPROFILE\.cargo\bin` to `PATH` in that shell.
 
-## Phase 1 starting point
+## Phase 1 working notes
 
-Roadmap deliverables: `format` and `core` crates, keyframes, easing, loop modes, Canvas2D and WebGL2 renderers, the shared scheduler, the `<ani-mate>` element, and a 50-instance stress test. The relevant MVP rows are in the README feature tables (Animate, Runtime). Draft file format and runtime API are in the README.
-
-Decisions the Phase 1 design doc must settle:
-
-1. File format schema (JSON in dev), IDs, versioning and migration strategy.
-2. Scene graph storage (struct-of-arrays, `NodeId`) and dirty-flag propagation.
-3. Keyframe evaluation: track layout, cached cursors, easing (cubic Bézier baked to lookup tables), loop modes (one-shot, loop, ping-pong).
-4. Path rendering: `lyon` tessellation and caching for WebGL2 versus native paths for Canvas2D; fills, strokes and gradients across both backends; the redesigned `Renderer` trait.
-5. JS runtime API (`AniMate.load`, play/pause, destroy) and the shared `requestAnimationFrame` scheduler (one WASM instance, off-screen/hidden-tab pause, idle detection, `prefers-reduced-motion`).
-6. `<ani-mate>` element API.
-7. Fixtures and frame snapshot tests, and what the 50-instance stress test measures and how CI enforces it (4 ms/frame budget, size budget).
+- **The design doc is the source of truth** for Phase 1: decisions (section per topic), milestones (section 8) and open items (section 9). Read the sections for the milestone you work on before starting. When implementation changes a decision, record it in the doc's section (as done for the serde and lyon sizes and the 200 KB budget).
+- **Decisions are the user's.** When a measurement contradicts the doc (sizes, performance), stop and present options with numbers; don't switch approach silently.
+- **Golden files:** `cargo test` compares against `fixtures/*.golden` (evaluation) and `fixtures/*.draw.golden` (draw commands). After an intended change, regenerate with `UPDATE_GOLDEN=1` (PowerShell: `$env:UPDATE_GOLDEN=1; cargo test -p animate-core -p animate-render; Remove-Item Env:UPDATE_GOLDEN`) and check the diff by hand.
+- **Measuring the size of a dependency** before adopting it: add a temporary `size_probe.rs` export to `runtime-wasm` that exercises it, `pnpm build:wasm`, `node scripts/check-size.mjs`, then revert (including `Cargo.lock`).
+- **Visual checks in a browser** (rendering changes are not done until seen): start `pnpm dev`, wait for `http://[::1]:5173/` (Vite listens on IPv6 localhost), then drive headless Chromium with Playwright from a scratch folder (`npm i playwright pngjs`; the Chromium build is already installed). Launch with `--use-angle=swiftshader --enable-unsafe-swiftshader --ignore-gpu-blocklist`. The playground selects a fixture and backend with the URL hash (`/#group-opacity`, `/#group-opacity/webgl2`); change the hash and `reload()`. To compare backends at the same animation time, use `page.clock.install()` then `pauseAt()` **before** `goto` (an installed clock keeps running otherwise, so load time leaks into the animation), wait in real time (poll from Node; in-page polling is frozen with the clock) until `#animation` has options, then `clock.runFor(ms)`; compare canvas2d against webgl2 per pixel (only edge pixels should differ). Screenshot each fixture and look at it; for exact checks, decode the PNG and compare pixels with hand-computed colors (artboard-to-canvas mapping is contain-fit and centered). Collect `console` warnings. Stop the dev server afterwards by killing the process listening on port 5173.

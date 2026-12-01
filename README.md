@@ -334,7 +334,7 @@ anim.destroy();
 | Phase | Goal | Deliverables | Status |
 |---|---|---|---|
 | **0. Foundations** | Toolchain and skeleton | Cargo and pnpm workspaces, WASM + WebGL2 "animated rectangle" prototype, CI, size check | ✅ Done |
-| **1. Runtime** | Play hand-written files | `format` and `core` crates, keyframes, easing, loop modes, Canvas2D/WebGL2 renderers, scheduler, `<ani-mate>` element, 50-instance stress test | Next |
+| **1. Runtime** | Play hand-written files | `format` and `core` crates, keyframes, easing, loop modes, Canvas2D/WebGL2 renderers, scheduler, `<ani-mate>` element, 50-instance stress test | In progress |
 | **2. Minimal editor** | Draw and animate | Shapes, pen tool, clipping masks, inspector, layers panel, timeline, curve editor, undo/redo, SVG import, export | |
 | **3. Interactivity** | State machines | Inputs, transitions, mixing, listeners, events, graph editor, React wrapper | |
 | **4. Public 0.1** | Launch | Docs site, examples gallery, npm packages, performance pass, static SVG export | |

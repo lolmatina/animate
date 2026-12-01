@@ -103,20 +103,12 @@ impl RampCache {
 }
 
 /// Fills `out` (RGBA8, premultiplied) with the gradient sampled at 256 evenly
-/// spaced offsets. Colors interpolate in straight alpha, like keyframes; each
-/// texel is premultiplied afterwards.
+/// spaced offsets (see [`crate::gradient_color`]); each texel is premultiplied
+/// after interpolation.
 pub(super) fn ramp_pixels(stops: &[GradientStop], out: &mut [u8]) {
     for (i, texel) in out.chunks_exact_mut(4).enumerate() {
         let t = i as f32 / (RAMP_WIDTH - 1) as f32;
-        let k = stops.partition_point(|s| s.offset <= t);
-        let color = match (k.checked_sub(1).map(|j| &stops[j]), stops.get(k)) {
-            (Some(a), Some(b)) if b.offset > a.offset => a
-                .color
-                .lerp(b.color, (t - a.offset) / (b.offset - a.offset)),
-            (_, Some(b)) => b.color,
-            (Some(a), None) => a.color,
-            (None, None) => animate_core::Color::TRANSPARENT,
-        };
+        let color = crate::gradient_color(stops, t);
         let premultiplied = crate::scene::premultiply(color, 1.0);
         for (byte, channel) in texel.iter_mut().zip(premultiplied) {
             *byte = (channel.clamp(0.0, 1.0) * 255.0).round() as u8;

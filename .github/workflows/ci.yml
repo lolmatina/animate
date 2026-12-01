@@ -24,7 +24,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo clippy -p animate-runtime-wasm -p animate-editor-wasm --target wasm32-unknown-unknown -- -D warnings
+      - run: cargo clippy -p animate-runtime-wasm -p animate-render-canvas2d -p animate-editor-wasm --target wasm32-unknown-unknown -- -D warnings
       - run: cargo test --workspace
 
   web:

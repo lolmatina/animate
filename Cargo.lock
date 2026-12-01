@@ -46,11 +46,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "animate-render-canvas2d"
+version = "0.0.0"
+dependencies = [
+ "animate-core",
+ "animate-geometry",
+ "animate-render",
+ "wasm-bindgen",
+ "web-sys",
+]
+
+[[package]]
 name = "animate-runtime-wasm"
 version = "0.0.0"
 dependencies = [
  "animate-core",
  "animate-render",
+ "animate-render-canvas2d",
  "glow",
  "wasm-bindgen",
  "web-sys",

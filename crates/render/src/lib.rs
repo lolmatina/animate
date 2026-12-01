@@ -12,7 +12,23 @@ pub use animate_geometry::{PathData, Rect};
 pub use gl::GlRenderer;
 pub use scene::Scene;
 
-use animate_core::{GradientStop, Mat2D, Paint};
+use animate_core::{Color, GradientStop, Mat2D, Paint};
+
+/// The color of a gradient at `t` (0 at the start, 1 at the end), for stops
+/// sorted by offset. Colors interpolate in straight alpha, like keyframes;
+/// before the first stop and after the last one their colors extend. No
+/// stops is transparent. Every backend must produce these colors.
+pub fn gradient_color(stops: &[GradientStop], t: f32) -> Color {
+    let k = stops.partition_point(|s| s.offset <= t);
+    match (k.checked_sub(1).map(|j| &stops[j]), stops.get(k)) {
+        (Some(a), Some(b)) if b.offset > a.offset => a
+            .color
+            .lerp(b.color, (t - a.offset) / (b.offset - a.offset)),
+        (_, Some(b)) => b.color,
+        (Some(a), None) => a.color,
+        (None, None) => Color::TRANSPARENT,
+    }
+}
 
 /// A path created with [`Renderer::create_path`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

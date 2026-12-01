@@ -1,8 +1,8 @@
 # Phase 1 design: Runtime
 
-Status: **draft for review**. Goal of Phase 1 (from the README roadmap): play hand-written files in the browser.
+Status: **approved; implementation in progress** (milestones 1–3 done, see section 8). Goal of Phase 1 (from the README roadmap): play hand-written files in the browser.
 
-This doc records the hard-to-change decisions for Phase 1 and the milestones to implement them. Decisions marked **Agreed** were discussed and approved. Decisions marked **Proposed** were not discussed yet; they need review together with this doc.
+This doc records the hard-to-change decisions for Phase 1 and the milestones to implement them. Decisions marked **Agreed** were discussed individually; decisions marked **Proposed** were approved with the doc as a whole. Changes made during implementation (measured sizes, budget, final trait) are recorded in the section they affect.
 
 ## Scope
 
@@ -230,6 +230,17 @@ trait Renderer {
 - Layers: a pooled offscreen canvas, drawn into, then composited with `globalAlpha` + `drawImage`.
 - If the stress test shows that per-call boundary crossings dominate, a later option is a command buffer interpreted in JS. That change does not affect the format or the trait.
 
+Settled in milestone 3:
+
+- **Style cache keyed by value** (no trait change), like the GL ramp cache: colors by their RGBA8 value (as `#rrggbbaa` JS strings), gradients by geometry + stops. An entry not used in the current frame is recycled for a new value, so the cache never grows beyond the number of distinct styles used in a single frame. Styles are set through a small custom `fillStyle`/`strokeStyle` binding that takes the cached `JsValue`, so no string is copied into JS per draw.
+- **Per-context state cache**: each context remembers its last transform, `globalAlpha`, style and line settings, and skips setters whose value has not changed. The main canvas's state is treated as unknown at the start of every frame, because the host may have resized it (which resets it).
+- **Layer surfaces**: detached `<canvas>` elements, frame-sized and pooled per nesting depth (as in GL). Push clears only the layer bounds; pop copies only the bounds' rectangle 1:1 with `drawImage`, which also clips.
+- **Opacity** goes into `globalAlpha` for every paint, so changing only opacity never rebuilds a style.
+- **Parity with GL**: degenerate gradients (linear with start = end, radial with radius ≤ 0) are painted as the solid color GL produces (t = 0 and t = 1 respectively) instead of Canvas2D's "paint nothing". Gradient offsets are clamped to [0, 1] (`addColorStop` throws outside). Stop interpolation is shared through `animate_render::gradient_color`. Chromium's Canvas2D interpolates stops in straight alpha, like our GL ramp (checked: red → transparent black has a midpoint of `rgba(126, 0, 0, 0.5)`); Firefox and Safari are checked in milestone 6.
+- **Native builds**: the crate is `#![cfg(target_arch = "wasm32")]`, like `runtime-wasm`, and is part of the wasm32 clippy step. It has no native unit tests; it is checked in the browser against the GL backend.
+- **Measured size:** +6 KB gzipped (runtime total about 144 KB of 200 KB).
+- **Browser check** (headless Chromium, both backends at the same fake-clock times, DPR 1 and 2, with a mid-run resize): every fixture matches GL except at anti-aliased edges (at most 0.37% of pixels differ by more than 16/255; mean difference below 0.3/255).
+
 The dependency direction in CLAUDE.md gains one row: `format`, `core` ← `geometry` ← `render`, `render-canvas2d` ← `runtime-wasm`.
 
 ### 4.5 Backend choice and size — Agreed
@@ -312,9 +323,13 @@ State machine options from the README draft (`stateMachine`, `setInput`, `fire`)
 
 Each milestone ends with all CI checks green.
 
-1. **Format and evaluation.** `animate-format` (schema, parse, validation, migration chain with a test-only v0→v1 step), `animate-core` template + instance + keyframes + easing + loop modes, golden tests, first fixtures. Measure serde size.
-2. **Geometry and WebGL2.** `animate-geometry` (paths, bounds, lyon), redesigned `Renderer` trait, WebGL2 backend with layers and gradients. Measure lyon size. Playground switches to rendering a fixture.
-3. **Canvas2D.** `animate-render-canvas2d` with layers and gradients. Playground toggles backends.
-4. **Runtime API and scheduler.** Replace `Prototype` with the `Engine` bindings; `@ani-mate/runtime` with `AniMate.load`, the scheduler, observers, reduced motion, fit/alignment.
+1. ✅ **Format and evaluation** (commit `0cd5987`). `animate-format` (schema, parse, validation, migration chain with a test-only chain), `animate-core` template + instance + keyframes + easing + loop modes, golden tests, first fixtures. Measured serde size (section 1.1).
+2. ✅ **Geometry and WebGL2** (commit `2f829ee`). `animate-geometry` (paths, bounds, lyon), redesigned `Renderer` trait, WebGL2 backend with layers and gradients, draw-command goldens. Measured lyon size and raised the budget (section 4.5). Playground renders fixtures through an interim `Player`.
+3. ✅ **Canvas2D.** `animate-render-canvas2d` with layers and gradients (section 4.4). The interim `Player` takes a renderer name; the playground toggles backends (`#fixture/webgl2` in the URL hash, Canvas2D by default).
+4. **Runtime API and scheduler.** Replace the interim `Player` with the `Engine` bindings; `@ani-mate/runtime` with `AniMate.load`, the scheduler, observers, reduced motion, fit/alignment.
 5. **`<ani-mate>` element.** `@ani-mate/element`.
 6. **Pixel snapshots and stress test.** Playwright setup, snapshot fixtures, 50-instance page, CI wiring. Update the README roadmap Status and CLAUDE.md.
+
+## 9. Open items
+
+- **Intermittent Chrome warning on WebGL2 layers** (found in milestone 2): `GL_INVALID_OPERATION: glBlitFramebuffer: Blit feedback loop: the read and draw framebuffers are the same`, at most once per page load, only on fixtures that use layers (`group-opacity`), and not on every load. Ruled out so far: our own calls (with `getError()` checked after every WebGL call, about 30k calls per run, nothing fails and the warning never appears; every layer blit binds READ = multisampled framebuffer and DRAW = resolve framebuffer, which differ); page teardown (it also fires during steady rendering without reloads); a second browser tab. Rendered frames are correct (exact pixel checks on nested layers pass). Working hypothesis, unproven: a Chrome-internal blit on the canvas (presentation or readback) racing with our layer work. **Milestone 3:** it is specific to the WebGL2 backend. With the same layer fixture and real-time rendering it appeared once in 10 WebGL2 loads and never in 16 Canvas2D loads. Since Canvas2D is the default backend, this no longer blocks anything. Next step: let milestone 6's multi-frame pixel snapshots catch any visible effect.
