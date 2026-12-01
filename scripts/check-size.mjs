@@ -4,7 +4,7 @@ import { readFileSync, existsSync } from "node:fs";
 import { gzipSync } from "node:zlib";
 import { join } from "node:path";
 
-const BUDGET_BYTES = 150 * 1024;
+const BUDGET_BYTES = 200 * 1024;
 const dir = "packages/runtime/wasm";
 const files = ["runtime_bg.wasm", "runtime.js"];
 

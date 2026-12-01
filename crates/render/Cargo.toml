@@ -1,6 +1,6 @@
-[package]
+﻿[package]
 name = "animate-render"
-description = "AniMate Renderer trait and backends (WebGL2 via glow; Canvas2D in phase 1)."
+description = "AniMate Renderer trait, scene drawing and the WebGL2 backend (via glow)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,7 +8,9 @@ license = "MIT"
 
 [dependencies]
 animate-core.workspace = true
+animate-geometry.workspace = true
 glow.workspace = true
 
 [lints]
 workspace = true
+

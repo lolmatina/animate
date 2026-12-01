@@ -1,12 +1,13 @@
 //! wasm-bindgen bindings for the AniMate runtime.
 //!
-//! Phase 0 exposes only [`Prototype`], an animated rectangle that proves the
-//! Rust -> WASM -> JS -> WebGL2 chain. The real runtime API arrives in phase 1.
+//! Phase 1, milestone 2: exposes [`Player`], which plays a file on a WebGL2
+//! canvas. The real runtime API (shared engine and scheduler) arrives in
+//! milestone 4.
 
 // The bindings only make sense in the browser; on native targets (for
 // `cargo test --workspace`) this crate compiles to nothing.
 #![cfg(target_arch = "wasm32")]
 
-mod prototype;
+mod player;
 
-pub use prototype::Prototype;
+pub use player::Player;

@@ -1,4 +1,4 @@
-[package]
+﻿[package]
 name = "animate-runtime-wasm"
 description = "wasm-bindgen bindings for the AniMate runtime."
 version.workspace = true
@@ -16,7 +16,7 @@ animate-core.workspace = true
 animate-render.workspace = true
 glow.workspace = true
 wasm-bindgen.workspace = true
-web-sys = { workspace = true, features = ["HtmlCanvasElement", "WebGl2RenderingContext"] }
+web-sys = { workspace = true, features = ["HtmlCanvasElement", "WebGl2RenderingContext", "WebGlContextAttributes"] }
 
 [package.metadata.wasm-pack.profile.release]
 # rustc's wasm32 target enables these features by default; wasm-opt must accept them.

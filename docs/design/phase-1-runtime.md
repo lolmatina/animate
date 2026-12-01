@@ -194,27 +194,33 @@ Large `dt` values are handled correctly: time wraps as many times as needed, but
 
 `fill_rect` is removed. The trait becomes retained-mode for resources and immediate-mode for drawing:
 
+As implemented in milestone 2:
+
 ```rust
 trait Renderer {
-    type Path;                                   // backend's cached path (Path2D, GL mesh)
-    fn create_path(&mut self, data: &PathData) -> Self::Path;
-    fn begin_frame(&mut self, viewport: Viewport, clear: Option<Color>);
-    fn draw_path(&mut self, path: &Self::Path, transform: &Mat2D, paint: &Paint, opacity: f32);
-    fn push_layer(&mut self, bounds: Rect, opacity: f32);
+    fn create_path(&mut self, path: &PathData) -> PathId;   // backend caches Path2D / meshes
+    fn delete_path(&mut self, path: PathId);
+    fn begin_frame(&mut self, width: u32, height: u32);     // cleared to transparent
+    fn draw_path(&mut self, path: PathId, transform: &Mat2D, paint: &Paint,
+                 stops: &[GradientStop], opacity: f32);     // stroke when paint.stroke is set
+    fn push_layer(&mut self, bounds: Rect, opacity: f32);   // device pixels, whole numbers
     fn pop_layer(&mut self);
     fn end_frame(&mut self);
 }
 ```
 
-`Paint` covers solid colors, linear and radial gradients, fill rule and stroke style. Exact signatures will settle during milestone 2; the trait is internal, so it can still change.
+- Paths are handles (`PathId`), not an associated type, so backends own and mutate their caches. The fill rule lives in `PathData`; paints are `animate_core::Paint` with the gradient's stops passed alongside.
+- `Scene` (in `animate-render`) owns one artboard's paths for one renderer and walks an instance in paint order, applying the layer rule from section 2. The artboard background is drawn as a rect under the view transform; the rest of the canvas stays transparent.
+- Layer bounds are the subtree's paths' control-point bounds, expanded by the current stroke width (half width × miter limit for miter joins, × √2 for square caps) plus 1 px for anti-aliasing, transformed to device space and clamped to the surface.
 
 ### 4.3 WebGL2 backend (in `animate-render`) — Agreed
 
-- Fills and strokes are `lyon` meshes in GPU buffers, created once per template.
-- Anti-aliasing via `antialias: true` (MSAA) on the default framebuffer. Layers render into multisampled renderbuffers and are resolved with `blitFramebuffer`, then composited as textured quads.
-- Gradients: a fragment shader samples a small ramp texture (256×1 per gradient), regenerated only when stop colors or offsets change.
+- Fills and strokes are `lyon` meshes in GPU buffers, tessellated on first draw and cached per path. The tolerance is 0.25 device pixels converted to local units with the draw's scale, and a mesh is rebuilt when a path is drawn more than twice as large as it was tessellated for (so fit-to-canvas and scale animations stay smooth). Stroke meshes are cached per stroke style; an animated width reuses one entry's buffers.
+- Strokes use the stencil buffer so overlapping stroke triangles blend once, like Canvas2D: each stroke draw gets a fresh reference (1–255) and only touches pixels not yet marked with it. After 255 strokes, all active targets' stencils are cleared.
+- Anti-aliasing via `antialias: true` (MSAA) on the default framebuffer; the context is created with `stencil: true`. Layers render into multisampled color + stencil renderbuffers (up to 4 samples), are resolved with `blitFramebuffer`, then composited as textured quads.
+- Gradients: a fragment shader samples a 256×1 ramp texture. Ramps are cached by stop contents; a ramp not used in the current frame is recycled for new stops, so animated gradients update one texture in place. Ramp colors interpolate in straight alpha (like keyframes) and are premultiplied per texel.
 - Premultiplied alpha blending (`ONE, ONE_MINUS_SRC_ALPHA`), as in Phase 0.
-- Offscreen surfaces come from a pool keyed by size to avoid reallocating every frame.
+- Offscreen surfaces are frame-sized and pooled per nesting depth; drawing, resolve and compositing are clipped to the layer's bounds with the scissor test.
 
 ### 4.4 Canvas2D backend (new crate `animate-render-canvas2d`) — Agreed
 
@@ -229,7 +235,8 @@ The dependency direction in CLAUDE.md gains one row: `format`, `core` ← `geome
 ### 4.5 Backend choice and size — Agreed
 
 - Canvas2D is the default; WebGL2 is opt-in (`renderer: "webgl2"`). Browsers limit WebGL contexts to about 16 per page; the docs say so.
-- Both backends ship in the one runtime wasm file. **Risk:** `lyon` size, now higher because the JSON loader already takes the total to about 94 KB (section 1.1). Milestone 2 measures it. If the total gets close to the 150 KB budget, the fallback for fills is stencil-then-cover in WebGL (strokes still tessellated).
+- Both backends ship in the one runtime wasm file.
+- **Measured size (milestone 2):** `lyon` fill + stroke tessellation adds about 42 KB gzipped on its own; together with the JSON loader the total is about 125 KB before any rendering code. The alternative was our own flattening, stroker and stencil-then-cover (estimated +5–10 KB). **Decision: keep `lyon` and raise the runtime budget from 150 KB to 200 KB gzipped.**
 
 ## 5. JS runtime API and scheduler — Agreed
 
@@ -298,7 +305,7 @@ State machine options from the README draft (`stateMachine`, `setInput`, `fire`)
 - **Unit tests**: easing solver against known values, cursor behavior across seeks and wraps, loop modes, migrations, loader validation errors.
 - **Pixel snapshots**: Playwright in headless Chromium renders fixtures at fixed times with both backends and compares PNGs with a tolerance. Firefox and Safari come later.
 - **50-instance stress test**: Playwright page with 50 instances (several fixtures, including many simultaneous group fades). It records the CPU time of `tick` with `performance.now()` over a fixed number of frames. **CI logs the median and p95 on every run and fails only above 8 ms.** The strict 4 ms budget is checked locally and by a native benchmark of evaluation. GPU time is not measured.
-- **Size budget**: unchanged, 150 KB gzipped, enforced by `pnpm size`.
+- **Size budget**: 200 KB gzipped (raised from 150 KB, see section 4.5), enforced by `pnpm size`.
 - **Regression rule** (10% vs stored baselines): Phase 4.
 
 ## 8. Milestones

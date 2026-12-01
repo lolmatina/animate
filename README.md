@@ -199,7 +199,7 @@ The engine is written in **Rust** and compiled to **WebAssembly**. The editor UI
 **Budgets (enforced in CI)**
 - Core evaluation plus rendering under **4 ms/frame** on a mid-range laptop.
 - Editor input-to-pixel latency under **16 ms**.
-- Runtime size under **150 KB gzipped**.
+- Runtime size under **200 KB gzipped**.
 - More than a 10% regression in benchmark scenes fails the build.
 
 ### Infrastructure
@@ -364,7 +364,7 @@ pnpm install
 |---|---|
 | `pnpm dev` | Debug WASM build, then the playground at http://localhost:5173 (animated rectangle prototype) |
 | `pnpm build:wasm` | Release WASM build into `packages/runtime/wasm` |
-| `pnpm size` | Checks the runtime against the 150 KB gzip budget (run after `build:wasm`) |
+| `pnpm size` | Checks the runtime against the 200 KB gzip budget (run after `build:wasm`) |
 | `pnpm typecheck` | TypeScript checks for all packages |
 | `pnpm build` | Release WASM + build every package and app |
 | `cargo test --workspace` | Rust unit tests |

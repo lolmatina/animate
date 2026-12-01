@@ -27,11 +27,30 @@
         border-radius: 4px;
         white-space: pre;
       }
+      #controls {
+        position: fixed;
+        top: 8px;
+        right: 8px;
+        display: flex;
+        gap: 8px;
+      }
+      select {
+        font: inherit;
+        color: inherit;
+        background: #24242c;
+        border: 1px solid #3a3a46;
+        border-radius: 4px;
+        padding: 2px 4px;
+      }
     </style>
   </head>
   <body>
     <canvas id="stage"></canvas>
     <div id="hud">loading…</div>
+    <div id="controls">
+      <select id="fixture" aria-label="Fixture"></select>
+      <select id="animation" aria-label="Animation"></select>
+    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

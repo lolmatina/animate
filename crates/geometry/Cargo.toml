@@ -7,6 +7,8 @@ rust-version.workspace = true
 license = "MIT"
 
 [dependencies]
+animate-core.workspace = true
+lyon_tessellation.workspace = true
 
 [lints]
 workspace = true

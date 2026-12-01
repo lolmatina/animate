@@ -5,7 +5,7 @@ Context for Claude Code sessions. [README.md](README.md) holds the vision, featu
 ## Status
 
 - **Phase 0 (Foundations): done.** Workspace scaffold, WASM + WebGL2 prototype, size check, and CI all pass on GitHub.
-- **Phase 1 (Runtime): in progress.** Design: [docs/design/phase-1-runtime.md](docs/design/phase-1-runtime.md) (approved). Milestone 1 (format + evaluation) is done; next is milestone 2 (geometry, `Renderer` trait, WebGL2).
+- **Phase 1 (Runtime): in progress.** Design: [docs/design/phase-1-runtime.md](docs/design/phase-1-runtime.md) (approved). Milestones 1 (format + evaluation) and 2 (geometry, `Renderer` trait, WebGL2) are done; next is milestone 3 (Canvas2D backend).
 
 What exists now:
 
@@ -14,13 +14,14 @@ What exists now:
 | `crates/format` (`animate-format`) | Serde schema for format version 1, `parse_json`, migration chain (empty; `MIGRATIONS.len() + 1 == FORMAT_VERSION` is checked at compile time). |
 | `crates/core` (`animate-core`) | `load_json` → `Document` of shared `Rc<Artboard>` templates (validated, nodes in strict pre-order); `Instance` (struct-of-arrays state, playback, loop modes, world transforms); keyframe tracks with cursors; hybrid Bézier easing solver; `Mat2D`, `Color`. Unit tests plus golden tests over `fixtures/` (`UPDATE_GOLDEN=1` to regenerate). |
 | `fixtures/` | Hand-written valid files with `.golden` evaluation dumps, and `invalid/` files with expected error messages. |
-| `crates/render` (`animate-render`) | `Renderer` trait (`begin_frame`, `fill_rect`, `end_frame`) and `GlRenderer` on `glow`. **The trait is provisional**: `fill_rect` exists only for the prototype. Expect it to be redesigned for paths and paints in Phase 1. |
-| `crates/runtime-wasm` | `Prototype`, an animated rectangle exposed via wasm-bindgen. **Temporary scaffolding**, to be replaced by the real runtime API in Phase 1. |
-| `crates/geometry`, `editor`, `editor-wasm` | Empty stubs. |
-| `packages/runtime` (`@ani-mate/runtime`) | Loads the wasm once (`init()`) and re-exports `Prototype`. `exports` points at `src/index.ts` (no build step yet). |
+| `crates/geometry` (`animate-geometry`) | `build_path` (shape → `PathData`), `Rect`, `lyon` tessellation (`fill_mesh`, `stroke_mesh`). Unit tests check mesh areas. |
+| `crates/render` (`animate-render`) | `Renderer` trait (`PathId` handles, `draw_path`, `push_layer`/`pop_layer`), `Scene` (paint-order walk with the group-opacity layer rule), `GlRenderer` (cached meshes with scale-based tolerance, stencil strokes, gradient ramps, MSAA layer surfaces). Golden draw-command tests write `fixtures/*.draw.golden`. |
+| `crates/runtime-wasm` | `Player`: plays a file's first artboard on a WebGL2 canvas (contain fit). **Temporary scaffolding**, replaced by the `Engine` API in milestone 4. |
+| `crates/editor`, `editor-wasm` | Empty stubs. |
+| `packages/runtime` (`@ani-mate/runtime`) | Loads the wasm once (`init()`) and re-exports `Player`. `exports` points at `src/index.ts` (no build step yet). |
 | `packages/element`, `packages/react`, `apps/editor` | `package.json` stubs only. |
-| `apps/playground` | Vite page that drives `Prototype` from a `requestAnimationFrame` loop, with an FPS/frame-time HUD. |
-| `scripts/check-size.mjs` | Fails if gzipped `runtime_bg.wasm` + `runtime.js` exceed 150 KB. Phase 0 total: about 38 KB. |
+| `apps/playground` | Vite page with fixture and animation pickers (URL hash selects the fixture) that drives `Player` from a `requestAnimationFrame` loop, with an FPS/frame-time HUD. |
+| `scripts/check-size.mjs` | Fails if gzipped `runtime_bg.wasm` + `runtime.js` exceed 200 KB (raised from 150 KB in Phase 1 to fit `lyon` and the serde loader). Current total: about 138 KB. |
 | `.github/workflows/ci.yml` | `rust` job (fmt, clippy native + wasm32, test) and `web` job (wasm build, size, typecheck, playground build). |
 
 ## Workflow rules
