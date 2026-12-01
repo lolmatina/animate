@@ -194,7 +194,7 @@ The engine is written in **Rust** and compiled to **WebAssembly**. The editor UI
 - One shared WASM instance and one `requestAnimationFrame` scheduler for all instances.
 - Canvas2D by default, which avoids the browser's limit of about 16 WebGL contexts per page; WebGL2 is opt-in, or one shared canvas.
 - IntersectionObserver and `visibilitychange` pause instances that aren't visible.
-- No allocation per frame; cached keyframe cursors; easing curves baked into lookup tables.
+- No allocation per frame; cached keyframe cursors; cubic Bézier easing solved with a small per-curve sample table plus Newton refinement.
 
 **Budgets (enforced in CI)**
 - Core evaluation plus rendering under **4 ms/frame** on a mid-range laptop.
@@ -335,7 +335,7 @@ anim.destroy();
 |---|---|---|---|
 | **0. Foundations** | Toolchain and skeleton | Cargo and pnpm workspaces, WASM + WebGL2 "animated rectangle" prototype, CI, size check | ✅ Done |
 | **1. Runtime** | Play hand-written files | `format` and `core` crates, keyframes, easing, loop modes, Canvas2D/WebGL2 renderers, scheduler, `<ani-mate>` element, 50-instance stress test | Next |
-| **2. Minimal editor** | Draw and animate | Shapes, pen tool, inspector, layers panel, timeline, curve editor, undo/redo, SVG import, export | |
+| **2. Minimal editor** | Draw and animate | Shapes, pen tool, clipping masks, inspector, layers panel, timeline, curve editor, undo/redo, SVG import, export | |
 | **3. Interactivity** | State machines | Inputs, transitions, mixing, listeners, events, graph editor, React wrapper | |
 | **4. Public 0.1** | Launch | Docs site, examples gallery, npm packages, performance pass, static SVG export | |
 | **5. v1** | Stable | Binary format, layers and blend states, text, images, nested artboards, animated SVG export, PWA | |

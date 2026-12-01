@@ -1,0 +1,313 @@
+# Phase 1 design: Runtime
+
+Status: **draft for review**. Goal of Phase 1 (from the README roadmap): play hand-written files in the browser.
+
+This doc records the hard-to-change decisions for Phase 1 and the milestones to implement them. Decisions marked **Agreed** were discussed and approved. Decisions marked **Proposed** were not discussed yet; they need review together with this doc.
+
+## Scope
+
+In Phase 1:
+
+- `animate-format`: JSON schema, parsing, validation, version migrations.
+- `animate-core`: scene graph, keyframes, easing, loop modes, fit/alignment.
+- `animate-geometry`: path building, bounds, tessellation.
+- `animate-render`: the redesigned `Renderer` trait and the WebGL2 backend.
+- `animate-render-canvas2d`: the Canvas2D backend (new crate).
+- `runtime-wasm` + `@ani-mate/runtime`: the JS API and the shared scheduler.
+- `@ani-mate/element`: the `<ani-mate>` web component.
+- Fixtures, golden tests, pixel snapshots, and the 50-instance stress test.
+
+### Deferred, with owner phase
+
+These are deliberately out of Phase 1. Each has an owner phase so it is not forgotten.
+
+| Item | Owner phase | Notes |
+|---|---|---|
+| State machines (inputs, transitions, listeners, events) | **Phase 3** | Not in the Phase 1 schema at all, not even as a reserved key. Phase 3 adds `stateMachines` together with a format version bump, which also exercises the migration path for real. |
+| Clipping masks (path clip) | **Phase 2** | Moved to the Phase 2 roadmap row. Adding it later is additive (a new optional field), and the `Renderer` trait is internal, so `push_clip` can be added then. |
+| React wrapper | Phase 3 | As in the roadmap. |
+| 10% benchmark-regression rule (stored baselines) | **Phase 4** | Part of the performance pass. |
+| Path morphing, trim path, dashes | v1 | Geometry stays static during playback in Phase 1. |
+| Binary format | v1 | Same schema, different encoding. |
+
+## 1. File format
+
+### 1.1 Parsing and layers — Agreed
+
+- `animate-format` holds `serde` types that mirror the JSON, and parses with `serde_json`.
+- **Measured size (milestone 1)**, gzipped, on top of the 38 KB Phase 0 baseline. The original estimate of 10–15 KB was wrong:
+
+  | Linked in | Δ gzip |
+  |---|---|
+  | `serde_json` into an untyped `Value` only | +10 KB |
+  | `serde_json` into the derived schema | +41 KB |
+  | plus the loader and `Instance` | +55 KB (total ≈ 94 KB) |
+
+  Most of the cost is serde's derived deserializer code, not JSON parsing. Parsing into `Value` with hand-written mapping would have saved about 25 KB. **Decision: keep serde derive** for simpler code and line/column errors. `KeyValue` and `Ease` implement `Deserialize` by hand instead of `#[serde(untagged)]`, which saves about 2 KB. This leaves roughly 55 KB for `lyon`, both backends and the engine bindings, so milestone 2 must measure `lyon` before committing to it (section 4.5).
+- Parsed types are never used directly at runtime. A load step in `animate-core` validates them and builds runtime structures (section 2).
+- `animate-format` owns migrations. `animate-core` depends on `animate-format`.
+
+### 1.2 IDs — Agreed
+
+- String IDs in the file, unique within an artboard (nodes and animations share one namespace per artboard).
+- At load, node IDs become dense `NodeId(u32)` indices. Strings are kept only for names used by the API (artboard and animation names).
+
+### 1.3 Node order — Agreed
+
+Nodes are listed in **strict pre-order (depth-first)**, the way a layers panel lists them: each parent is followed directly by its whole subtree.
+
+- File order is also **paint order**: later nodes draw on top of earlier ones.
+- Each subtree is a contiguous index range `[i, i + subtree_len)`. Layers use this now; clipping, hit-testing and culling will later.
+- The loader checks, in one pass, that every `parent` is the nearest enclosing open subtree, and rejects the file with an error naming the node otherwise.
+
+### 1.4 Versioning and migration — Agreed
+
+- A top-level integer `version`. Phase 1 ships `version: 1`.
+- Each bump adds one migration that rewrites the raw JSON tree (`serde_json::Value`) from N to N+1. Loading runs the chain, then deserializes into the current types.
+- Files with a version newer than the runtime are rejected with a clear error (`"file version 3, runtime supports up to 2"`).
+- Unknown keys are ignored (forward compatibility within a version); missing required keys are errors.
+
+### 1.5 Units and conventions — Agreed
+
+- Time in seconds (`f32`). `fps` is stored but only used by the editor for snapping.
+- Rotation in degrees in the file (radians internally).
+- Colors as `"#RRGGBB"` or `"#RRGGBBAA"`, straight (non-premultiplied) sRGB.
+
+### 1.6 Node and paint schema — Proposed
+
+These choices were not discussed yet. They match the README draft where the draft is specific.
+
+**Common node fields**: `id`, `type`, `parent` (ID or `null`), `name` (optional), `opacity` (default 1), and `transform`:
+
+```jsonc
+"transform": { "x": 0, "y": 0, "rotation": 0, "scaleX": 1, "scaleY": 1, "originX": 0, "originY": 0 }
+```
+
+All fields are optional with the defaults shown. The local matrix is `T(x, y) · R(rotation) · S(scaleX, scaleY) · T(-originX, -originY)`, so rotation and scale happen around the origin point.
+
+**Node types:**
+
+| `type` | Fields | Geometry |
+|---|---|---|
+| `group` | none | none |
+| `rect` | `w`, `h`, `r` (corner radius, default 0) | centered on the local origin, as in the README draft |
+| `ellipse` | `w`, `h` | centered on the local origin |
+| `path` | `vertices`, `closed`, `fillRule` (`"nonzero"` default, or `"evenodd"`) | as given |
+
+Path vertices (the pen-tool model: each vertex has optional handles relative to its position):
+
+```jsonc
+"vertices": [
+  { "x": 0, "y": 0, "in": [-10, 0], "out": [10, 0] },
+  { "x": 50, "y": 50 }
+]
+```
+
+A segment between two vertices is a cubic Bézier if either side has a handle, otherwise a line. Whether a handle is mirrored or detached is editor-only state and is not needed by the runtime; the editor may store it in an extra optional field.
+
+**Paints**: shapes (`rect`, `ellipse`, `path`) have `fills` and `strokes` arrays, drawn in array order (fills first, then strokes).
+
+```jsonc
+{ "type": "solid", "color": "#4F46E5" }
+{ "type": "linear", "start": [0, 0], "end": [100, 0],
+  "stops": [{ "offset": 0, "color": "#FF0000" }, { "offset": 1, "color": "#0000FF" }] }
+{ "type": "radial", "center": [0, 0], "radius": 50, "stops": [ ... ] }
+```
+
+Gradient coordinates are in the shape's local space. A stroke is a paint plus `width`, `cap` (`butt`/`round`/`square`), `join` (`miter`/`round`/`bevel`) and `miterLimit` (default 4).
+
+**Artboard**: `id`, `name`, `width`, `height`, `background` (optional color), `nodes`, `animations`.
+
+### 1.7 Animatable properties — Proposed (follows the MVP table)
+
+Track `prop` values in Phase 1:
+
+| Property | Type | Applies to |
+|---|---|---|
+| `x`, `y`, `rotation`, `scaleX`, `scaleY`, `originX`, `originY` | number | any node |
+| `opacity` | number | any node |
+| `fills.N.color`, `strokes.N.color` | color | solid paints |
+| `fills.N.stops.M.color`, `fills.N.stops.M.offset` (and `strokes.…`) | color / number | gradient paints |
+| `strokes.N.width` | number | strokes |
+
+Geometry (`w`, `h`, `r`, vertices) is not animatable in Phase 1. Unknown or mismatched properties are load errors.
+
+## 2. Scene graph storage and dirty flags — Agreed
+
+- **Template** (`Artboard`, immutable, shared via `Rc`): hierarchy, paint order, subtree lengths, geometry, paints, animations, baked easing tables. Fifty instances of one file share one template.
+- **Instance** (mutable, struct-of-arrays indexed by `NodeId`): local transform components, opacity, current paint values, world matrices, world opacity, dirty bits, animation playback state (time, direction, per-track cursors).
+- **Dirty propagation**: applying an animated value sets the node's `local_dirty` bit and marks the instance as needing a redraw. A single pre-order sweep recomputes a world matrix when the node or any ancestor is dirty (one "parent changed" flag carried down the subtree range). If nothing is dirty after evaluation, the instance does not render that frame.
+- **No allocation per frame.** Instance arrays are sized at creation.
+
+### Group opacity — Agreed: layer (isolated) semantics
+
+Group `opacity` means **the group is drawn as one image**: children are drawn at full opacity into an offscreen layer, which is then composited at the group's opacity. This matches Figma, SVG and CSS, so imported and exported SVG keep their look.
+
+Fast path: a layer is used only when it would change the result, which means world opacity < 1 **and** the group has two or more drawable descendants. Otherwise opacity is multiplied into the leaf paint (identical result, no offscreen surface). Shape opacity on a single shape with both a fill and a stroke also needs a layer when the fill and stroke overlap; Phase 1 treats a shape with more than one paint and opacity < 1 as needing a layer.
+
+Layer bounds are the subtree's world-space bounding box (section 4.1), clamped to the canvas, rounded out to whole device pixels.
+
+## 3. Keyframe evaluation — Agreed
+
+### 3.1 Tracks and keys
+
+A track is `{ "node", "prop", "keys" }`. In the template, keys are stored as separate arrays (times, values, interpolations). Value types are `f32` and `Color`.
+
+```jsonc
+{ "node": "n2", "prop": "scaleX",
+  "keys": [{ "t": 0, "v": 1, "ease": [0.4, 0, 0.2, 1] }, { "t": 0.3, "v": 1.05 }] }
+```
+
+- `ease` sits on the key that **starts** a segment and controls the segment to the next key. The last key's `ease` is ignored.
+- `"ease": "hold" | "linear" | [x1, y1, x2, y2]`, default `"linear"`.
+- Bézier handles are **normalized per segment** (the CSS `cubic-bezier` model): `x1`, `x2` must be in [0, 1] (load error otherwise); `y1`, `y2` are unbounded so overshoot works.
+- Before the first key, the first key's value holds. After the last key, the last value holds.
+- Colors interpolate per channel in **straight-alpha sRGB**.
+
+### 3.2 Easing solver — hybrid
+
+At load, each unique Bézier curve gets an 11-sample table of `x(s)`. At evaluation, the table gives an initial guess for `s`, then 2–4 Newton-Raphson steps refine it, with bisection as a fallback where the slope is near zero. Exact to about 1e-6, around 15 floats per curve, no allocation. (This replaces the README's "baked lookup tables" wording.)
+
+### 3.3 Cursors
+
+Each instance keeps the current key index per track. Normal forward or backward playback finds the segment in O(1). Seeks and loop wraps fall back to binary search.
+
+### 3.4 Loop modes
+
+| `loop` | Behavior | Event |
+|---|---|---|
+| `"oneShot"` | Plays to the end, holds the last frame, stops and goes idle | `complete` |
+| `"loop"` | Wraps to 0 | `loop` per wrap |
+| `"pingPong"` | Reverses direction at each end | `loop` per reversal |
+
+Large `dt` values are handled correctly: time wraps as many times as needed, but at most one `loop` event is emitted per tick to avoid floods.
+
+## 4. Rendering
+
+### 4.1 Geometry — Proposed details
+
+- `animate-geometry` builds a path (from `rect`, `ellipse`, `path`) into a shared `PathData` (move/line/cubic/close commands) once at load. It also computes local bounds (stroke bounds expanded by half the stroke width, times the miter limit for miter joins).
+- `lyon` tessellation lives here, behind functions the GL backend calls.
+- Geometry is static in Phase 1, so every path is built and tessellated once per template and shared across instances. The exception is a stroke whose width is animated: its mesh is rebuilt only on frames where the width changes.
+
+### 4.2 The `Renderer` trait — Agreed shape
+
+`fill_rect` is removed. The trait becomes retained-mode for resources and immediate-mode for drawing:
+
+```rust
+trait Renderer {
+    type Path;                                   // backend's cached path (Path2D, GL mesh)
+    fn create_path(&mut self, data: &PathData) -> Self::Path;
+    fn begin_frame(&mut self, viewport: Viewport, clear: Option<Color>);
+    fn draw_path(&mut self, path: &Self::Path, transform: &Mat2D, paint: &Paint, opacity: f32);
+    fn push_layer(&mut self, bounds: Rect, opacity: f32);
+    fn pop_layer(&mut self);
+    fn end_frame(&mut self);
+}
+```
+
+`Paint` covers solid colors, linear and radial gradients, fill rule and stroke style. Exact signatures will settle during milestone 2; the trait is internal, so it can still change.
+
+### 4.3 WebGL2 backend (in `animate-render`) — Agreed
+
+- Fills and strokes are `lyon` meshes in GPU buffers, created once per template.
+- Anti-aliasing via `antialias: true` (MSAA) on the default framebuffer. Layers render into multisampled renderbuffers and are resolved with `blitFramebuffer`, then composited as textured quads.
+- Gradients: a fragment shader samples a small ramp texture (256×1 per gradient), regenerated only when stop colors or offsets change.
+- Premultiplied alpha blending (`ONE, ONE_MINUS_SRC_ALPHA`), as in Phase 0.
+- Offscreen surfaces come from a pool keyed by size to avoid reallocating every frame.
+
+### 4.4 Canvas2D backend (new crate `animate-render-canvas2d`) — Agreed
+
+- A separate crate that depends on `web-sys`, used by `runtime-wasm` (and later `editor-wasm` if needed). `animate-render` stays free of browser dependencies.
+- Paths are cached `Path2D` objects. Each draw is `setTransform` + `fillStyle`/`strokeStyle` + `fill`/`stroke`.
+- Color strings and `CanvasGradient` objects are cached per paint and rebuilt only when animated values change, so frames do not format strings.
+- Layers: a pooled offscreen canvas, drawn into, then composited with `globalAlpha` + `drawImage`.
+- If the stress test shows that per-call boundary crossings dominate, a later option is a command buffer interpreted in JS. That change does not affect the format or the trait.
+
+The dependency direction in CLAUDE.md gains one row: `format`, `core` ← `geometry` ← `render`, `render-canvas2d` ← `runtime-wasm`.
+
+### 4.5 Backend choice and size — Agreed
+
+- Canvas2D is the default; WebGL2 is opt-in (`renderer: "webgl2"`). Browsers limit WebGL contexts to about 16 per page; the docs say so.
+- Both backends ship in the one runtime wasm file. **Risk:** `lyon` size, now higher because the JSON loader already takes the total to about 94 KB (section 1.1). Milestone 2 measures it. If the total gets close to the 150 KB budget, the fallback for fills is stencil-then-cover in WebGL (strokes still tessellated).
+
+## 5. JS runtime API and scheduler — Agreed
+
+### 5.1 API
+
+```ts
+import { AniMate } from "@ani-mate/runtime";
+
+const anim = await AniMate.load({
+  src: "/button.anim",          // or data: string | object
+  canvas,
+  artboard: "Button",           // optional, default first artboard
+  animation: "idle",            // optional, default first animation
+  autoplay: true,
+  renderer: "canvas2d",         // or "webgl2"
+  fit: "contain",               // "contain" | "cover" | "fill" | "none"
+  alignment: "center",          // 9 positions: "topLeft" ... "bottomRight"
+  ignoreReducedMotion: false,
+});
+
+anim.play(name?);   // switch animation and/or resume
+anim.pause();
+anim.stop();        // pause and seek to 0
+anim.seek(t);       // seconds
+anim.on("load" | "complete" | "loop", cb);  // returns an unsubscribe function
+anim.resize();      // force a size re-read (normally automatic)
+anim.destroy();
+```
+
+State machine options from the README draft (`stateMachine`, `setInput`, `fire`) are **Phase 3** and are not part of the Phase 1 API.
+
+### 5.2 Engine in WASM
+
+- One wasm module and one `Engine` per page, initialized lazily on the first `load`.
+- Templates are cached by URL (and by object identity for `data`), so 50 instances of one file parse once. A template is freed when its last instance is destroyed.
+- JS holds plain `u32` handles. The wasm boundary is coarse: `load_file`, `create_instance`, `destroy_instance`, setters for play state, and **one `tick(dt)` per frame** that advances and renders every active instance.
+- `tick` returns events as a compact array (`[instanceId, kind, ...]`), which JS dispatches.
+- Fit and alignment are computed in `animate-core` as a `Mat2D`, so native runtimes can reuse them.
+
+### 5.3 Scheduler
+
+- One `requestAnimationFrame` loop in JS for all instances.
+- **Off-screen**: one shared `IntersectionObserver` marks instances inactive; inactive instances neither advance nor render. They resume where they paused.
+- **Hidden tab**: rAF stops by itself. On `visibilitychange` back to visible, the next `dt` is reset to 0 so there is no time jump. `dt` is also clamped (100 ms) to absorb long frames.
+- **Idle**: when no instance is playing and none needs a redraw (after load, seek, resize), the rAF loop stops completely and restarts on demand.
+- **Canvas sizing**: one shared `ResizeObserver`. Backing store = CSS size × `devicePixelRatio`, also re-read when DPR changes (`matchMedia` on resolution).
+- **`prefers-reduced-motion`**: autoplay is disabled and frame 0 is rendered. An explicit `play()` still plays. `ignoreReducedMotion: true` opts out.
+
+## 6. `<ani-mate>` element — Agreed
+
+```html
+<ani-mate src="/button.anim" animation="hover" fit="contain" renderer="canvas2d"></ani-mate>
+```
+
+- Attributes `src`, `artboard`, `animation`, `autoplay` (boolean, default on), `renderer`, `fit`, `alignment`, `ignore-reduced-motion`, each mirrored as a property.
+- `.instance` exposes the JS API object (or `null` before load).
+- Shadow DOM with one `<canvas>` filling the host. Default `display: block` and an `aspect-ratio` taken from the artboard once loaded; CSS on the host overrides both.
+- DOM events: `load`, `error`, `complete`, `loop` (`CustomEvent`s).
+- Changing `src` destroys and reloads; changing `animation` calls `play(name)`; disconnecting destroys the instance; reconnecting loads again.
+- `import "@ani-mate/element"` registers the element, guarded against double registration.
+
+## 7. Testing and budgets — Agreed
+
+- **Fixtures**: hand-written JSON files in `fixtures/` covering each node type, paint type, ease type, loop mode, nested transforms with origins, group opacity (layer and fast path), and invalid files (bad order, unknown property, future version).
+- **Golden evaluation tests** (Rust, native, part of `cargo test`): evaluate a fixture at listed times and dump resolved properties plus the draw-command list as text, compared with checked-in `.golden` files. A small test-only recording `Renderer` produces the command list.
+- **Unit tests**: easing solver against known values, cursor behavior across seeks and wraps, loop modes, migrations, loader validation errors.
+- **Pixel snapshots**: Playwright in headless Chromium renders fixtures at fixed times with both backends and compares PNGs with a tolerance. Firefox and Safari come later.
+- **50-instance stress test**: Playwright page with 50 instances (several fixtures, including many simultaneous group fades). It records the CPU time of `tick` with `performance.now()` over a fixed number of frames. **CI logs the median and p95 on every run and fails only above 8 ms.** The strict 4 ms budget is checked locally and by a native benchmark of evaluation. GPU time is not measured.
+- **Size budget**: unchanged, 150 KB gzipped, enforced by `pnpm size`.
+- **Regression rule** (10% vs stored baselines): Phase 4.
+
+## 8. Milestones
+
+Each milestone ends with all CI checks green.
+
+1. **Format and evaluation.** `animate-format` (schema, parse, validation, migration chain with a test-only v0→v1 step), `animate-core` template + instance + keyframes + easing + loop modes, golden tests, first fixtures. Measure serde size.
+2. **Geometry and WebGL2.** `animate-geometry` (paths, bounds, lyon), redesigned `Renderer` trait, WebGL2 backend with layers and gradients. Measure lyon size. Playground switches to rendering a fixture.
+3. **Canvas2D.** `animate-render-canvas2d` with layers and gradients. Playground toggles backends.
+4. **Runtime API and scheduler.** Replace `Prototype` with the `Engine` bindings; `@ani-mate/runtime` with `AniMate.load`, the scheduler, observers, reduced motion, fit/alignment.
+5. **`<ani-mate>` element.** `@ani-mate/element`.
+6. **Pixel snapshots and stress test.** Playwright setup, snapshot fixtures, 50-instance page, CI wiring. Update the README roadmap Status and CLAUDE.md.

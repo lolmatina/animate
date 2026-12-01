@@ -1,0 +1,66 @@
+artboard loops "Loop modes" 100.0000x100.0000 background=none
+animation once "once" duration=1.0000 loop=OneShot
+  t=0.0000
+    dot world=[1.0000 0.0000 0.0000 1.0000 0.0000 0.0000] opacity=1.0000
+      fill solid rgba(0.0000 0.0000 0.0000 1.0000)
+  t=0.2500
+    dot world=[1.0000 0.0000 0.0000 1.0000 25.0000 0.0000] opacity=1.0000
+      fill solid rgba(0.0000 0.0000 0.0000 1.0000)
+  t=0.5000
+    dot world=[1.0000 0.0000 0.0000 1.0000 50.0000 0.0000] opacity=1.0000
+      fill solid rgba(0.0000 0.0000 0.0000 1.0000)
+  t=0.7500
+    dot world=[1.0000 0.0000 0.0000 1.0000 75.0000 0.0000] opacity=1.0000
+      fill solid rgba(0.0000 0.0000 0.0000 1.0000)
+  t=1.0000
+    dot world=[1.0000 0.0000 0.0000 1.0000 100.0000 0.0000] opacity=1.0000
+      fill solid rgba(0.0000 0.0000 0.0000 1.0000)
+animation repeat "repeat" duration=1.0000 loop=Loop
+  t=0.0000
+    dot world=[1.0000 0.0000 0.0000 1.0000 0.0000 0.0000] opacity=1.0000
+      fill solid rgba(0.0000 0.0000 0.0000 1.0000)
+  t=0.2500
+    dot world=[1.0000 0.0000 0.0000 1.0000 0.0000 25.0000] opacity=1.0000
+      fill solid rgba(0.0000 0.0000 0.0000 1.0000)
+  t=0.5000
+    dot world=[1.0000 0.0000 0.0000 1.0000 0.0000 50.0000] opacity=1.0000
+      fill solid rgba(0.0000 0.0000 0.0000 1.0000)
+  t=0.7500
+    dot world=[1.0000 0.0000 0.0000 1.0000 0.0000 75.0000] opacity=1.0000
+      fill solid rgba(0.0000 0.0000 0.0000 1.0000)
+  t=1.0000
+    dot world=[1.0000 0.0000 0.0000 1.0000 0.0000 100.0000] opacity=1.0000
+      fill solid rgba(0.0000 0.0000 0.0000 1.0000)
+animation bounce "bounce" duration=1.0000 loop=PingPong
+  t=0.0000
+    dot world=[1.0000 0.0000 0.0000 1.0000 0.0000 0.0000] opacity=1.0000
+      fill solid rgba(0.0000 0.0000 0.0000 1.0000)
+  t=0.2500
+    dot world=[1.5000 0.0000 0.0000 1.0000 0.0000 0.0000] opacity=1.0000
+      fill solid rgba(0.0000 0.0000 0.0000 1.0000)
+  t=0.5000
+    dot world=[2.0000 0.0000 0.0000 1.0000 0.0000 0.0000] opacity=1.0000
+      fill solid rgba(0.0000 0.0000 0.0000 1.0000)
+  t=0.7500
+    dot world=[2.5000 0.0000 0.0000 1.0000 0.0000 0.0000] opacity=1.0000
+      fill solid rgba(0.0000 0.0000 0.0000 1.0000)
+  t=1.0000
+    dot world=[3.0000 0.0000 0.0000 1.0000 0.0000 0.0000] opacity=1.0000
+      fill solid rgba(0.0000 0.0000 0.0000 1.0000)
+animation empty "empty" duration=0.0000 loop=Loop
+  t=0.0000
+    dot world=[1.0000 0.0000 0.0000 1.0000 0.0000 0.0000] opacity=1.0000
+      fill solid rgba(0.0000 0.0000 0.0000 1.0000)
+  t=0.0000
+    dot world=[1.0000 0.0000 0.0000 1.0000 0.0000 0.0000] opacity=1.0000
+      fill solid rgba(0.0000 0.0000 0.0000 1.0000)
+  t=0.0000
+    dot world=[1.0000 0.0000 0.0000 1.0000 0.0000 0.0000] opacity=1.0000
+      fill solid rgba(0.0000 0.0000 0.0000 1.0000)
+  t=0.0000
+    dot world=[1.0000 0.0000 0.0000 1.0000 0.0000 0.0000] opacity=1.0000
+      fill solid rgba(0.0000 0.0000 0.0000 1.0000)
+  t=0.0000
+    dot world=[1.0000 0.0000 0.0000 1.0000 0.0000 0.0000] opacity=1.0000
+      fill solid rgba(0.0000 0.0000 0.0000 1.0000)
+

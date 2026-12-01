@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "artboards": [{
+    "id": "easing", "name": "Easing", "width": 400, "height": 250,
+    "nodes": [
+      { "id": "linear", "type": "rect", "w": 20, "h": 20, "transform": { "y": 25 },
+        "fills": [{ "type": "solid", "color": "#000000" }] },
+      { "id": "hold", "type": "rect", "w": 20, "h": 20, "transform": { "y": 75 },
+        "fills": [{ "type": "solid", "color": "#000000" }] },
+      { "id": "easeInOut", "type": "rect", "w": 20, "h": 20, "transform": { "y": 125 },
+        "fills": [{ "type": "solid", "color": "#000000" }] },
+      { "id": "overshoot", "type": "rect", "w": 20, "h": 20, "transform": { "y": 175 },
+        "fills": [{ "type": "solid", "color": "#000000" }] },
+      { "id": "jump", "type": "rect", "w": 20, "h": 20, "transform": { "y": 225 },
+        "fills": [{ "type": "solid", "color": "#000000" }] }
+    ],
+    "animations": [{
+      "id": "move", "name": "move", "duration": 1, "loop": "oneShot",
+      "tracks": [
+        { "node": "linear", "prop": "x",
+          "keys": [{ "t": 0, "v": 0, "ease": "linear" }, { "t": 1, "v": 400 }] },
+        { "node": "hold", "prop": "x",
+          "keys": [{ "t": 0, "v": 0, "ease": "hold" }, { "t": 0.5, "v": 200, "ease": "hold" }, { "t": 1, "v": 400 }] },
+        { "node": "easeInOut", "prop": "x",
+          "keys": [{ "t": 0, "v": 0, "ease": [0.42, 0, 0.58, 1] }, { "t": 1, "v": 400 }] },
+        { "node": "overshoot", "prop": "x",
+          "keys": [{ "t": 0, "v": 0, "ease": [0.3, -0.5, 0.7, 1.6] }, { "t": 1, "v": 400 }] },
+        { "node": "jump", "prop": "x",
+          "keys": [{ "t": 0, "v": 0 }, { "t": 0.5, "v": 100 }, { "t": 0.5, "v": 300 }, { "t": 1, "v": 400 }] },
+        { "node": "jump", "prop": "opacity",
+          "keys": [{ "t": 0.25, "v": 1, "ease": [0.25, 0.1, 0.25, 1] }, { "t": 0.75, "v": 0 }] }
+      ]
+    }]
+  }]
+}

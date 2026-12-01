@@ -1,0 +1,68 @@
+artboard opacity "Group opacity" 200.0000x120.0000 background=none
+animation fade "fade in" duration=1.0000 loop=OneShot
+  t=0.0000
+    icon world=[1.0000 0.0000 0.0000 1.0000 60.0000 60.0000] opacity=0.0000
+    back world=[1.0000 0.0000 0.0000 1.0000 50.0000 60.0000] opacity=0.0000
+      fill solid rgba(0.9373 0.2667 0.2667 1.0000)
+    front world=[1.0000 0.0000 0.0000 1.0000 70.0000 60.0000] opacity=0.0000
+      fill solid rgba(0.2314 0.5098 0.9647 1.0000)
+    inner world=[1.0000 0.0000 0.0000 1.0000 60.0000 60.0000] opacity=0.0000
+    innerDot world=[1.0000 0.0000 0.0000 1.0000 60.0000 60.0000] opacity=0.0000
+      fill solid rgba(1.0000 1.0000 1.0000 1.0000)
+    single world=[1.0000 0.0000 0.0000 1.0000 150.0000 60.0000] opacity=0.4000
+    onlyChild world=[1.0000 0.0000 0.0000 1.0000 150.0000 60.0000] opacity=0.4000
+      fill solid rgba(0.1333 0.7725 0.3686 1.0000)
+      stroke width=6.0000 cap=Butt join=Miter miter=4.0000 solid rgba(0.0784 0.3255 0.1765 1.0000)
+  t=0.2500
+    icon world=[1.0000 0.0000 0.0000 1.0000 60.0000 60.0000] opacity=0.3781
+    back world=[1.0000 0.0000 0.0000 1.0000 50.0000 60.0000] opacity=0.3781
+      fill solid rgba(0.9373 0.2667 0.2667 1.0000)
+    front world=[1.0000 0.0000 0.0000 1.0000 70.0000 60.0000] opacity=0.3781
+      fill solid rgba(0.2314 0.5098 0.9647 1.0000)
+    inner world=[1.0000 0.0000 0.0000 1.0000 60.0000 60.0000] opacity=0.1891
+    innerDot world=[1.0000 0.0000 0.0000 1.0000 60.0000 60.0000] opacity=0.1891
+      fill solid rgba(1.0000 1.0000 1.0000 1.0000)
+    single world=[1.0000 0.0000 0.0000 1.0000 150.0000 60.0000] opacity=0.4000
+    onlyChild world=[1.0000 0.0000 0.0000 1.0000 150.0000 60.0000] opacity=0.3427
+      fill solid rgba(0.1333 0.7725 0.3686 1.0000)
+      stroke width=6.0000 cap=Butt join=Miter miter=4.0000 solid rgba(0.0784 0.3255 0.1765 1.0000)
+  t=0.5000
+    icon world=[1.0000 0.0000 0.0000 1.0000 60.0000 60.0000] opacity=0.6846
+    back world=[1.0000 0.0000 0.0000 1.0000 50.0000 60.0000] opacity=0.6846
+      fill solid rgba(0.9373 0.2667 0.2667 1.0000)
+    front world=[1.0000 0.0000 0.0000 1.0000 70.0000 60.0000] opacity=0.6846
+      fill solid rgba(0.2314 0.5098 0.9647 1.0000)
+    inner world=[1.0000 0.0000 0.0000 1.0000 60.0000 60.0000] opacity=0.3423
+    innerDot world=[1.0000 0.0000 0.0000 1.0000 60.0000 60.0000] opacity=0.3423
+      fill solid rgba(1.0000 1.0000 1.0000 1.0000)
+    single world=[1.0000 0.0000 0.0000 1.0000 150.0000 60.0000] opacity=0.4000
+    onlyChild world=[1.0000 0.0000 0.0000 1.0000 150.0000 60.0000] opacity=0.2400
+      fill solid rgba(0.1333 0.7725 0.3686 1.0000)
+      stroke width=6.0000 cap=Butt join=Miter miter=4.0000 solid rgba(0.0784 0.3255 0.1765 1.0000)
+  t=0.7500
+    icon world=[1.0000 0.0000 0.0000 1.0000 60.0000 60.0000] opacity=0.9065
+    back world=[1.0000 0.0000 0.0000 1.0000 50.0000 60.0000] opacity=0.9065
+      fill solid rgba(0.9373 0.2667 0.2667 1.0000)
+    front world=[1.0000 0.0000 0.0000 1.0000 70.0000 60.0000] opacity=0.9065
+      fill solid rgba(0.2314 0.5098 0.9647 1.0000)
+    inner world=[1.0000 0.0000 0.0000 1.0000 60.0000 60.0000] opacity=0.4533
+    innerDot world=[1.0000 0.0000 0.0000 1.0000 60.0000 60.0000] opacity=0.4533
+      fill solid rgba(1.0000 1.0000 1.0000 1.0000)
+    single world=[1.0000 0.0000 0.0000 1.0000 150.0000 60.0000] opacity=0.4000
+    onlyChild world=[1.0000 0.0000 0.0000 1.0000 150.0000 60.0000] opacity=0.1651
+      fill solid rgba(0.1333 0.7725 0.3686 1.0000)
+      stroke width=6.0000 cap=Butt join=Miter miter=4.0000 solid rgba(0.0784 0.3255 0.1765 1.0000)
+  t=1.0000
+    icon world=[1.0000 0.0000 0.0000 1.0000 60.0000 60.0000] opacity=1.0000
+    back world=[1.0000 0.0000 0.0000 1.0000 50.0000 60.0000] opacity=1.0000
+      fill solid rgba(0.9373 0.2667 0.2667 1.0000)
+    front world=[1.0000 0.0000 0.0000 1.0000 70.0000 60.0000] opacity=1.0000
+      fill solid rgba(0.2314 0.5098 0.9647 1.0000)
+    inner world=[1.0000 0.0000 0.0000 1.0000 60.0000 60.0000] opacity=0.5000
+    innerDot world=[1.0000 0.0000 0.0000 1.0000 60.0000 60.0000] opacity=0.5000
+      fill solid rgba(1.0000 1.0000 1.0000 1.0000)
+    single world=[1.0000 0.0000 0.0000 1.0000 150.0000 60.0000] opacity=0.4000
+    onlyChild world=[1.0000 0.0000 0.0000 1.0000 150.0000 60.0000] opacity=0.2000
+      fill solid rgba(0.1333 0.7725 0.3686 1.0000)
+      stroke width=6.0000 cap=Butt join=Miter miter=4.0000 solid rgba(0.0784 0.3255 0.1765 1.0000)
+

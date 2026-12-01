@@ -5,16 +5,18 @@ Context for Claude Code sessions. [README.md](README.md) holds the vision, featu
 ## Status
 
 - **Phase 0 (Foundations): done.** Workspace scaffold, WASM + WebGL2 prototype, size check, and CI all pass on GitHub.
-- **Phase 1 (Runtime): next, not started.** No Phase 1 code exists yet.
+- **Phase 1 (Runtime): in progress.** Design: [docs/design/phase-1-runtime.md](docs/design/phase-1-runtime.md) (approved). Milestone 1 (format + evaluation) is done; next is milestone 2 (geometry, `Renderer` trait, WebGL2).
 
 What exists now:
 
 | Path | State |
 |---|---|
-| `crates/core` (`animate-core`) | `Mat2D` (2D affine transform, SVG `a..f` layout, `A * B` applies B first), `Color` (straight RGBA, `from_hsl`). Has unit tests. |
+| `crates/format` (`animate-format`) | Serde schema for format version 1, `parse_json`, migration chain (empty; `MIGRATIONS.len() + 1 == FORMAT_VERSION` is checked at compile time). |
+| `crates/core` (`animate-core`) | `load_json` → `Document` of shared `Rc<Artboard>` templates (validated, nodes in strict pre-order); `Instance` (struct-of-arrays state, playback, loop modes, world transforms); keyframe tracks with cursors; hybrid Bézier easing solver; `Mat2D`, `Color`. Unit tests plus golden tests over `fixtures/` (`UPDATE_GOLDEN=1` to regenerate). |
+| `fixtures/` | Hand-written valid files with `.golden` evaluation dumps, and `invalid/` files with expected error messages. |
 | `crates/render` (`animate-render`) | `Renderer` trait (`begin_frame`, `fill_rect`, `end_frame`) and `GlRenderer` on `glow`. **The trait is provisional**: `fill_rect` exists only for the prototype. Expect it to be redesigned for paths and paints in Phase 1. |
 | `crates/runtime-wasm` | `Prototype`, an animated rectangle exposed via wasm-bindgen. **Temporary scaffolding**, to be replaced by the real runtime API in Phase 1. |
-| `crates/format`, `geometry`, `editor`, `editor-wasm` | Empty stubs. |
+| `crates/geometry`, `editor`, `editor-wasm` | Empty stubs. |
 | `packages/runtime` (`@ani-mate/runtime`) | Loads the wasm once (`init()`) and re-exports `Prototype`. `exports` points at `src/index.ts` (no build step yet). |
 | `packages/element`, `packages/react`, `apps/editor` | `package.json` stubs only. |
 | `apps/playground` | Vite page that drives `Prototype` from a `requestAnimationFrame` loop, with an FPS/frame-time HUD. |

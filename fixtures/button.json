@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "artboards": [{
+    "id": "ab1", "name": "Button", "width": 200, "height": 80,
+    "nodes": [
+      { "id": "n1", "type": "group", "parent": null, "transform": { "x": 100, "y": 40 } },
+      { "id": "n2", "type": "rect", "parent": "n1", "w": 180, "h": 60, "r": 12,
+        "fills": [{ "type": "solid", "color": "#4F46E5" }] }
+    ],
+    "animations": [{
+      "id": "a0", "name": "idle", "duration": 1, "fps": 60, "loop": "loop", "tracks": []
+    }, {
+      "id": "a1", "name": "hover", "duration": 0.3, "fps": 60, "loop": "oneShot",
+      "tracks": [{ "node": "n2", "prop": "scaleX",
+        "keys": [{ "t": 0, "v": 1, "ease": [0.4, 0, 0.2, 1] }, { "t": 0.3, "v": 1.05 }] }]
+    }]
+  }]
+}

@@ -1,0 +1,3 @@
+{ "version": 1, "artboards": [{ "id": "ab", "name": "A", "width": 100, "height": 100,
+  "nodes": [{ "id": "c", "type": "rect", "parent": "g", "w": 1, "h": 1 }, { "id": "g", "type": "group" }],
+  "animations": [] }] }

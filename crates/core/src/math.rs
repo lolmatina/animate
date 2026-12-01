@@ -54,6 +54,23 @@ impl Mat2D {
         }
     }
 
+    /// The node transform `T(x, y) · R(rotation) · S(sx, sy) · T(-ox, -oy)`,
+    /// computed directly. Rotation and scale happen around the origin point
+    /// `(ox, oy)`, which ends up at `(x, y)`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn compose(x: f32, y: f32, radians: f32, sx: f32, sy: f32, ox: f32, oy: f32) -> Self {
+        let (sin, cos) = radians.sin_cos();
+        let (a, b, c, d) = (cos * sx, sin * sx, -sin * sy, cos * sy);
+        Self {
+            a,
+            b,
+            c,
+            d,
+            e: x - (a * ox + c * oy),
+            f: y - (b * ox + d * oy),
+        }
+    }
+
     pub fn transform_point(self, x: f32, y: f32) -> (f32, f32) {
         (
             self.a * x + self.c * y + self.e,
@@ -120,6 +137,24 @@ mod tests {
     fn rotate_quarter_turn() {
         let m = Mat2D::rotate(FRAC_PI_2);
         assert!(close(m.transform_point(1.0, 0.0), (0.0, 1.0)));
+    }
+
+    #[test]
+    fn compose_matches_product() {
+        let (x, y, r, sx, sy, ox, oy) = (10.0, -4.0, 0.6, 2.0, -0.5, 3.0, 7.0);
+        let expected = Mat2D::translate(x, y)
+            * Mat2D::rotate(r)
+            * Mat2D::scale(sx, sy)
+            * Mat2D::translate(-ox, -oy);
+        let m = Mat2D::compose(x, y, r, sx, sy, ox, oy);
+        for (px, py) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (-3.0, 5.0)] {
+            assert!(close(
+                m.transform_point(px, py),
+                expected.transform_point(px, py)
+            ));
+        }
+        // The origin point lands on (x, y).
+        assert!(close(m.transform_point(ox, oy), (x, y)));
     }
 
     #[test]

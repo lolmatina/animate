@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "artboards": [{
+    "id": "loops", "name": "Loop modes", "width": 100, "height": 100,
+    "nodes": [
+      { "id": "dot", "type": "ellipse", "w": 10, "h": 10,
+        "fills": [{ "type": "solid", "color": "#000000" }] }
+    ],
+    "animations": [
+      { "id": "once", "name": "once", "duration": 1, "loop": "oneShot",
+        "tracks": [{ "node": "dot", "prop": "x", "keys": [{ "t": 0, "v": 0 }, { "t": 1, "v": 100 }] }] },
+      { "id": "repeat", "name": "repeat", "duration": 1, "loop": "loop",
+        "tracks": [{ "node": "dot", "prop": "y", "keys": [{ "t": 0, "v": 0 }, { "t": 1, "v": 100 }] }] },
+      { "id": "bounce", "name": "bounce", "duration": 1, "loop": "pingPong",
+        "tracks": [{ "node": "dot", "prop": "scaleX", "keys": [{ "t": 0, "v": 1 }, { "t": 1, "v": 3 }] }] },
+      { "id": "empty", "name": "empty", "duration": 0, "loop": "loop" }
+    ]
+  }]
+}

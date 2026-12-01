@@ -14,6 +14,29 @@ impl Color {
         Self { r, g, b, a }
     }
 
+    /// Parses `#RRGGBB` or `#RRGGBBAA` (case-insensitive).
+    pub fn from_hex(s: &str) -> Option<Self> {
+        let hex = s.strip_prefix('#')?;
+        if !(hex.len() == 6 || hex.len() == 8) || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
+        let channel =
+            |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).map_or(0.0, |v| f32::from(v) / 255.0);
+        let a = if hex.len() == 8 { channel(6) } else { 1.0 };
+        Some(Self::rgba(channel(0), channel(2), channel(4), a))
+    }
+
+    /// Per-channel linear interpolation in straight-alpha sRGB.
+    pub fn lerp(self, to: Self, t: f32) -> Self {
+        let mix = |a: f32, b: f32| a + (b - a) * t;
+        Self::rgba(
+            mix(self.r, to.r),
+            mix(self.g, to.g),
+            mix(self.b, to.b),
+            mix(self.a, to.a),
+        )
+    }
+
     /// `hue` in degrees (wraps), `saturation` and `lightness` in `0.0..=1.0`.
     pub fn from_hsl(hue: f32, saturation: f32, lightness: f32) -> Self {
         let h = hue.rem_euclid(360.0) / 60.0;
@@ -56,6 +79,29 @@ mod tests {
             Color::from_hsl(240.0, 1.0, 0.5),
             Color::rgba(0.0, 0.0, 1.0, 1.0)
         ));
+    }
+
+    #[test]
+    fn parses_hex() {
+        assert_eq!(
+            Color::from_hex("#FF0000"),
+            Some(Color::rgba(1.0, 0.0, 0.0, 1.0))
+        );
+        assert_eq!(
+            Color::from_hex("#00ff0000"),
+            Some(Color::rgba(0.0, 1.0, 0.0, 0.0))
+        );
+        for bad in ["FF0000", "#FF00", "#FF00000", "#GG0000", "#+F0000", "#ÿÿÿ"] {
+            assert_eq!(Color::from_hex(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn lerp_is_per_channel() {
+        let a = Color::rgba(0.0, 0.2, 1.0, 1.0);
+        let b = Color::rgba(1.0, 0.4, 0.0, 0.0);
+        assert!(close(a.lerp(b, 0.5), Color::rgba(0.5, 0.3, 0.5, 0.5)));
+        assert_eq!(a.lerp(b, 0.0), a);
     }
 
     #[test]

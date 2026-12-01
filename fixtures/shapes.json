@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "artboards": [{
+    "id": "shapes", "name": "Shapes", "width": 300, "height": 120, "background": "#F5F5F4",
+    "nodes": [
+      { "id": "rect", "type": "rect", "transform": { "x": 50, "y": 60 }, "w": 80, "h": 60, "r": 10,
+        "fills": [{ "type": "solid", "color": "#EF4444" }] },
+      { "id": "ellipse", "type": "ellipse", "transform": { "x": 150, "y": 60 }, "w": 80, "h": 50,
+        "fills": [{ "type": "solid", "color": "#22C55E" }],
+        "strokes": [{ "type": "solid", "color": "#14532D", "width": 3 }] },
+      { "id": "path", "type": "path", "transform": { "x": 250, "y": 60 }, "closed": true, "fillRule": "evenodd",
+        "vertices": [
+          { "x": 0, "y": -35, "out": [20, 0] },
+          { "x": 35, "y": 30, "in": [0, -20] },
+          { "x": -35, "y": 30 }
+        ],
+        "fills": [{ "type": "solid", "color": "#3B82F680" }],
+        "strokes": [{ "type": "solid", "color": "#1E3A8A", "width": 2, "cap": "round", "join": "bevel" }] }
+    ]
+  }]
+}

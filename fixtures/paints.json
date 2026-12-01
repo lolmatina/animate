@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "artboards": [{
+    "id": "paints", "name": "Paints", "width": 300, "height": 100,
+    "nodes": [
+      { "id": "solid", "type": "rect", "w": 80, "h": 80, "transform": { "x": 50, "y": 50 },
+        "fills": [{ "type": "solid", "color": "#FF0000" }],
+        "strokes": [{ "type": "solid", "color": "#000000FF", "width": 2 }] },
+      { "id": "linear", "type": "rect", "w": 80, "h": 80, "transform": { "x": 150, "y": 50 },
+        "fills": [{ "type": "linear", "start": [-40, 0], "end": [40, 0],
+          "stops": [{ "offset": 0, "color": "#FF0000" }, { "offset": 0.5, "color": "#00FF00" }, { "offset": 1, "color": "#0000FF" }] }] },
+      { "id": "radial", "type": "ellipse", "w": 80, "h": 80, "transform": { "x": 250, "y": 50 },
+        "fills": [{ "type": "solid", "color": "#FFFFFF" },
+                  { "type": "radial", "center": [0, 0], "radius": 40,
+                    "stops": [{ "offset": 0, "color": "#FFFF00FF" }, { "offset": 1, "color": "#FFFF0000" }] }],
+        "strokes": [{ "type": "linear", "start": [0, -40], "end": [0, 40], "width": 4, "join": "round", "miterLimit": 2,
+          "stops": [{ "offset": 0, "color": "#000000" }, { "offset": 1, "color": "#888888" }] }] }
+    ],
+    "animations": [{
+      "id": "colors", "name": "colors", "duration": 2, "loop": "pingPong",
+      "tracks": [
+        { "node": "solid", "prop": "fills.0.color",
+          "keys": [{ "t": 0, "v": "#FF0000" }, { "t": 2, "v": "#0000FF80" }] },
+        { "node": "solid", "prop": "strokes.0.color",
+          "keys": [{ "t": 0, "v": "#000000FF" }, { "t": 2, "v": "#00000000" }] },
+        { "node": "solid", "prop": "strokes.0.width",
+          "keys": [{ "t": 0, "v": 2 }, { "t": 1, "v": 10 }, { "t": 2, "v": 2 }] },
+        { "node": "linear", "prop": "fills.0.stops.1.offset",
+          "keys": [{ "t": 0, "v": 0.5 }, { "t": 2, "v": 0.9 }] },
+        { "node": "linear", "prop": "fills.0.stops.1.color",
+          "keys": [{ "t": 0, "v": "#00FF00" }, { "t": 2, "v": "#FFFFFF" }] },
+        { "node": "radial", "prop": "strokes.0.stops.0.color",
+          "keys": [{ "t": 0, "v": "#000000" }, { "t": 2, "v": "#FF00FF" }] }
+      ]
+    }]
+  }]
+}

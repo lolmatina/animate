@@ -1,0 +1,11 @@
+artboard shapes "Shapes" 300.0000x120.0000 background=rgba(0.9608 0.9608 0.9569 1.0000)
+static
+    rect world=[1.0000 0.0000 0.0000 1.0000 50.0000 60.0000] opacity=1.0000
+      fill solid rgba(0.9373 0.2667 0.2667 1.0000)
+    ellipse world=[1.0000 0.0000 0.0000 1.0000 150.0000 60.0000] opacity=1.0000
+      fill solid rgba(0.1333 0.7725 0.3686 1.0000)
+      stroke width=3.0000 cap=Butt join=Miter miter=4.0000 solid rgba(0.0784 0.3255 0.1765 1.0000)
+    path world=[1.0000 0.0000 0.0000 1.0000 250.0000 60.0000] opacity=1.0000
+      fill solid rgba(0.2314 0.5098 0.9647 0.5020)
+      stroke width=2.0000 cap=Round join=Bevel miter=4.0000 solid rgba(0.1176 0.2275 0.5412 1.0000)
+
