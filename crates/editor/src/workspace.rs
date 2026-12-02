@@ -10,6 +10,7 @@
 
 pub mod animate;
 mod draw;
+pub mod graph;
 mod guides;
 mod pen;
 pub mod rulers;
@@ -359,6 +360,8 @@ pub struct Workspace {
     pub(crate) anim: animate::AnimateState,
     /// The timeline's view and drag.
     pub(crate) timeline: timeline::TimelineState,
+    /// The curve editor's value view, track pick and drag.
+    pub(crate) curves: graph::CurvesState,
 }
 
 impl Workspace {
@@ -390,6 +393,7 @@ impl Workspace {
             status: None,
             anim: animate::AnimateState::default(),
             timeline: timeline::TimelineState::default(),
+            curves: graph::CurvesState::default(),
         }
     }
 
@@ -488,6 +492,7 @@ impl Workspace {
             if active.is_some() {
                 self.editor.meta_mut().active_artboard = active;
             }
+            self.curves_selection_changed();
         }
         if self
             .hover
@@ -854,7 +859,7 @@ impl Workspace {
     /// Escape: cancels a drag; else ends the pen's contour, leaves the pen,
     /// or leaves path editing; else selects the parent (or nothing).
     pub fn escape(&mut self) {
-        if self.cancel_timeline_drag() {
+        if self.cancel_timeline_drag() || self.cancel_curves_drag() {
             return;
         }
         if let Some(drag) = self.drag.take() {
@@ -1327,6 +1332,7 @@ impl Workspace {
     fn cancel_gestures(&mut self) {
         self.pause();
         self.cancel_timeline_drag();
+        self.cancel_curves_drag();
         if let Some(drag) = self.drag.take() {
             if drag.is_gesture() {
                 self.editor.cancel();
@@ -1344,6 +1350,7 @@ impl Workspace {
     pub(crate) fn end_gestures(&mut self) {
         self.pause();
         self.finish_timeline_drag();
+        self.finish_curves_drag();
         if let Some(drag) = self.drag.take() {
             self.finish(drag);
         }

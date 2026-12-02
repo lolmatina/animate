@@ -16,7 +16,7 @@ use proptest::prelude::*;
 type Step = (u8, u32, u32, f32);
 
 /// Kinds of steps.
-const KINDS: u8 = 17;
+const KINDS: u8 = 18;
 
 fn live_nodes(editor: &Editor) -> Vec<NodeKey> {
     let doc = editor.doc();
@@ -364,7 +364,43 @@ fn step(editor: &mut Editor, (kind, a, b, x): Step) -> Option<bool> {
             if b % 2 == 0 {
                 editor.apply("Ease", |tx| tx.set_ease(&[key], ease))
             } else {
-                editor.apply("Move keys", |tx| tx.move_keys(&[key], x - 0.5, None))
+                editor.apply("Move keys", |tx| tx.move_keys(&[key], x - 0.5, 0.0, None))
+            }
+        }
+        16 => {
+            // Curve editor edits as gestures: handle drags (each update a new
+            // ease, overshooting) and key drags in time and value.
+            let keys: Vec<(KeyId, bool)> = animations
+                .iter()
+                .flat_map(|&an| editor.doc().animation(an).unwrap().tracks.clone())
+                .flat_map(|t| {
+                    let color = t.prop.is_color();
+                    t.keys.into_iter().map(move |k| (k.id, color))
+                })
+                .collect();
+            let (key, color) = pick(&keys, a)?;
+            if b % 2 == 0 {
+                editor.begin("Edit curve");
+                for i in 0..(a % 5) {
+                    let f = (i + 1) as f32 / 5.0;
+                    let ease = Ease::Cubic([x * f, 2.0 * f - 0.5, 1.0 - x * f, 1.5 - 3.0 * f]);
+                    let _ = editor.update(|tx| tx.set_ease(&[key], ease));
+                    assert_projections_fresh(editor);
+                }
+                editor.commit();
+                Ok(())
+            } else {
+                let dv = if color { 0.0 } else { (x - 0.5) * 40.0 };
+                editor.begin("Move keys");
+                let mut result = Ok(());
+                for i in 0..(a % 4) + 1 {
+                    let f = (i + 1) as f32 / 4.0;
+                    let fps = (b % 3 != 0).then_some(60.0);
+                    result = editor.update(|tx| tx.move_keys(&[key], (x - 0.5) * f, dv * f, fps));
+                    assert_projections_fresh(editor);
+                }
+                editor.commit();
+                result
             }
         }
         _ => {

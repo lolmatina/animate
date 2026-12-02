@@ -27,6 +27,10 @@
   --canvas: oklch(0.93 0 0);
   --selection: #388bfd;
   --playhead: #f24822;
+  /* Curve editor: X red, Y green, other properties neutral. */
+  --curve-x: #f2545b;
+  --curve-y: #3ecf8e;
+  --curve: #b4b6be;
 }
 
 .dark {
@@ -77,6 +81,9 @@
   --color-canvas: var(--canvas);
   --color-selection: var(--selection);
   --color-playhead: var(--playhead);
+  --color-curve: var(--curve);
+  --color-curve-x: var(--curve-x);
+  --color-curve-y: var(--curve-y);
 }
 
 @layer base {

@@ -202,7 +202,7 @@ test("interpolation menu, Design-only edits and leaving Animate mode", async ({ 
 
   // Right-click the first key: Hold.
   await page.mouse.click(...(await lanePoint(page, 0, 1)), { button: "right" });
-  await page.getByTestId("keys-menu").getByRole("menuitem", { name: "Hold" }).click();
+  await page.getByTestId("keys-menu").getByRole("menuitemcheckbox", { name: "Hold" }).click();
   expect(await rectKeys(page)).toEqual([[0, 50, '"hold"'], [0.5, 150]]);
 
   // Deleting a layer is refused in Animate mode, with the reason.

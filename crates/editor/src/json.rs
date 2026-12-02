@@ -222,6 +222,80 @@ pub(crate) fn ease_from_format(ease: &f::Ease) -> Ease {
     }
 }
 
+fn ease_to_format(ease: Ease) -> f::Ease {
+    match ease {
+        Ease::Linear => f::Ease::Named(f::EaseName::Linear),
+        Ease::Hold => f::Ease::Named(f::EaseName::Hold),
+        Ease::Cubic(p) => f::Ease::Cubic(p),
+    }
+}
+
+/// An ease preset (`animate_editor::easing::PRESETS`).
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct EasePresetInfo {
+    name: &'static str,
+    label: &'static str,
+    group: &'static str,
+    family: Option<&'static str>,
+    ease: f::Ease,
+}
+
+/// Every ease preset in menu order, as JSON.
+pub fn ease_presets_json() -> String {
+    let list: Vec<EasePresetInfo> = crate::easing::PRESETS
+        .iter()
+        .map(|p| EasePresetInfo {
+            name: p.name,
+            label: p.label,
+            group: p.group,
+            family: p.family,
+            ease: ease_to_format(p.ease),
+        })
+        .collect();
+    to_json(&list)
+}
+
+/// The ease of the selected keys, for the interpolation panel.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct KeyEaseInfo {
+    /// Selected keys.
+    keys: usize,
+    /// Selected keys that start a segment (not the last of their track).
+    segments: usize,
+    /// The segments' common ease; `null` when none or mixed.
+    ease: Option<f::Ease>,
+    mixed: bool,
+    /// The preset equal to the common ease.
+    preset: Option<&'static str>,
+}
+
+/// A curve the graph shows (the Curves panel's legend).
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CurveTrackInfo {
+    node: String,
+    prop: String,
+    /// The property's label ("X").
+    label: String,
+    /// The layer's name, type and ID, for the host's label.
+    name: Option<String>,
+    #[serde(rename = "type")]
+    kind: &'static str,
+    id: String,
+    /// `curve-x`, `curve-y` or `curve`.
+    role: &'static str,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CurveTracksInfo {
+    tracks: Vec<CurveTrackInfo>,
+    /// Color tracks among the chosen ones (they have no curve).
+    colors: usize,
+}
+
 fn patched_animation(data: &AnimationData, patch: &AnimationPatch) -> AnimationData {
     let mut out = data.clone();
     if let Some(name) = &patch.name {
@@ -616,6 +690,10 @@ struct TimelineRowInfo {
     selected: bool,
     /// Track rows: a key at the playhead.
     key_here: bool,
+    /// Track rows: picked for the curve editor.
+    track_selected: bool,
+    /// Track rows: shown in the curve editor.
+    graph: bool,
 }
 
 #[derive(Serialize)]
@@ -1098,6 +1176,7 @@ impl Workspace {
     pub fn timeline_rows_json(&self) -> String {
         let doc = self.editor.doc();
         let selected = &self.editor.selection().nodes;
+        let (graph, _) = self.curve_tracks();
         let rows: Vec<TimelineRowInfo> = self
             .timeline_rows()
             .into_iter()
@@ -1115,10 +1194,93 @@ impl Workspace {
                     expanded: self.is_timeline_expanded(row.node),
                     selected: selected.contains(&row.node),
                     key_here: row.prop.is_some_and(|p| self.key_here(row.node, p)),
+                    track_selected: row
+                        .prop
+                        .is_some_and(|p| self.is_track_selected(row.node, p)),
+                    graph: row.prop.is_some_and(|prop| {
+                        graph.contains(&crate::CurveTrack {
+                            node: row.node,
+                            prop,
+                        })
+                    }),
                 }
             })
             .collect();
         to_json(&rows)
+    }
+
+    /// Picks a track for the curve editor (`toggle`: Shift or Ctrl/Cmd).
+    /// Unknown keys or paths are ignored.
+    pub fn select_track_json(&mut self, node: &str, prop: &str, toggle: bool) {
+        if let (Ok(node), Some(prop)) = (parse_key::<NodeKey>(node), PropPath::parse(prop)) {
+            self.select_track(node, prop, toggle);
+        }
+    }
+
+    /// Selects every key of a track. Unknown keys or paths are ignored.
+    pub fn select_curve_keys_json(&mut self, node: &str, prop: &str) {
+        if let (Ok(node), Some(prop)) = (parse_key::<NodeKey>(node), PropPath::parse(prop)) {
+            self.select_curve_keys(node, prop);
+        }
+    }
+
+    /// The curves the graph shows, for the Curves panel's legend.
+    pub fn curve_tracks_json(&self) -> String {
+        let doc = self.editor.doc();
+        let (tracks, colors) = self.curve_tracks();
+        to_json(&CurveTracksInfo {
+            tracks: tracks
+                .into_iter()
+                .map(|t| {
+                    let data = &doc.nodes[t.node].data;
+                    CurveTrackInfo {
+                        node: key_string(t.node),
+                        prop: t.prop.to_string(),
+                        label: t.prop.label(),
+                        name: data.name.clone(),
+                        kind: kind(&data.geometry),
+                        id: data.id.clone(),
+                        role: t.role().name(),
+                    }
+                })
+                .collect(),
+            colors,
+        })
+    }
+
+    /// The selected keys' ease (interpolation panel).
+    pub fn key_ease_json(&self) -> String {
+        let selected: std::collections::HashSet<KeyId> =
+            self.editor.selection().keys.iter().copied().collect();
+        let doc = self.editor.doc();
+        let mut eases = Vec::new();
+        let mut keys = 0;
+        for (_, artboard) in doc.artboards() {
+            for &animation in &artboard.animations {
+                for track in &doc.animations[animation].tracks {
+                    let last = track.keys.len().saturating_sub(1);
+                    for (i, k) in track.keys.iter().enumerate() {
+                        if selected.contains(&k.id) {
+                            keys += 1;
+                            if i < last {
+                                eases.push(k.ease);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let common = eases
+            .first()
+            .copied()
+            .filter(|&first| eases.iter().all(|&e| crate::easing::same_ease(e, first)));
+        to_json(&KeyEaseInfo {
+            keys,
+            segments: eases.len(),
+            ease: common.map(ease_to_format),
+            mixed: !eases.is_empty() && common.is_none(),
+            preset: common.and_then(crate::easing::preset_of).map(|p| p.name),
+        })
     }
 
     /// Shows or hides a layer's track rows. Unknown keys are ignored.

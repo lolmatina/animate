@@ -38,11 +38,6 @@ impl EditMode {
     }
 }
 
-/// The ease presets of the timeline's interpolation menu (CSS curves).
-pub const EASE_IN: [f32; 4] = [0.42, 0.0, 1.0, 1.0];
-pub const EASE_OUT: [f32; 4] = [0.0, 0.0, 0.58, 1.0];
-pub const EASE_IN_OUT: [f32; 4] = [0.42, 0.0, 0.58, 1.0];
-
 impl PropPath {
     fn node_prop(self) -> Option<NodeProp> {
         Some(match self {
@@ -484,11 +479,21 @@ impl Tx<'_> {
     }
 
     /// Moves keys by `delta` seconds (not below 0), each landing on a frame
-    /// of `fps` when given. A moved key replaces an unmoved key of its track
-    /// at the time it lands on.
-    pub fn move_keys(&mut self, ids: &[KeyId], delta: f32, fps: Option<f32>) -> Result<()> {
+    /// of `fps` when given, and adds `dv` to their values (number keys
+    /// only: a value change of a color key is refused). A moved key replaces
+    /// an unmoved key of its track at the time it lands on.
+    pub fn move_keys(
+        &mut self,
+        ids: &[KeyId],
+        delta: f32,
+        dv: f32,
+        fps: Option<f32>,
+    ) -> Result<()> {
         if !delta.is_finite() {
             return invalid("key time is out of range");
+        }
+        if !dv.is_finite() {
+            return invalid("value must be a number");
         }
         let ids: HashSet<KeyId> = ids.iter().copied().collect();
         let land = |t: f32| {
@@ -498,7 +503,17 @@ impl Tx<'_> {
                 None => t,
             }
         };
-        let edits = self.edited_tracks(&ids, |k| k.t = land(k.t));
+        let mut color = false;
+        let edits = self.edited_tracks(&ids, |k| {
+            k.t = land(k.t);
+            match &mut k.v {
+                KeyValue::Number(v) => *v += dv,
+                KeyValue::Color(_) => color = true,
+            }
+        });
+        if color && dv != 0.0 {
+            return invalid("Color keys have no value to drag.");
+        }
         for (animation, node, prop, mut keys) in edits {
             let landed: Vec<f32> = keys
                 .iter()

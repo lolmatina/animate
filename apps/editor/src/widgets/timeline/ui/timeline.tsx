@@ -6,6 +6,7 @@ import { NodeIcon, nodeLabel } from "@/entities/node";
 import { AnimationPicker, AnimationSettings } from "@/features/edit-animation";
 import { KeysContextMenu } from "@/features/edit-keys";
 import { PlaybackControls } from "@/features/playback";
+import { CurvesToggle } from "@/features/view-options";
 import {
   mountTimeline,
   TIMELINE_ROW,
@@ -49,17 +50,27 @@ function Row({ row }: { row: TimelineRow }) {
     );
   }
   const prop = row.prop;
+  // A click picks the track for the curve editor (Shift, Ctrl/Cmd: add or
+  // remove it).
   return (
     <div
       className={cn(
         "flex items-center gap-1 pr-2 pl-8 text-muted-foreground",
         row.selected && "bg-selection/15",
+        row.trackSelected && "bg-selection/30 text-foreground",
       )}
       style={{ height: TIMELINE_ROW }}
       data-testid="timeline-row"
       data-prop={prop}
+      data-track-selected={row.trackSelected || undefined}
+      onClick={(e) =>
+        engine.run((app) => app.select_track(row.node, prop, e.shiftKey || e.ctrlKey || e.metaKey))
+      }
     >
       <span className="flex-1 truncate">{row.label}</span>
+      {row.graph && (
+        <span className="size-1.5 shrink-0 rounded-full bg-curve" title="Shown in the curve editor" />
+      )}
       <KeyToggle
         state={row.keyHere ? "key" : "track"}
         label={row.label ?? prop}
@@ -99,8 +110,9 @@ export function Timeline() {
       <div className="flex h-9 shrink-0 items-center gap-2 border-b px-2">
         <AnimationPicker />
         <PlaybackControls />
-        <div className="ml-auto">
+        <div className="ml-auto flex items-center gap-2">
           <AnimationSettings />
+          <CurvesToggle />
         </div>
       </div>
       <div className="flex min-h-0 flex-1">

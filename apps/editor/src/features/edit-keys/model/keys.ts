@@ -1,25 +1,10 @@
 import { useEffect } from "react";
 
-import { useEngine, type Ease, type Engine } from "@/shared/engine";
+import { useEngine, type Engine } from "@/shared/engine";
 import { hasMod, isTyping } from "@/shared/lib";
-
-/** The interpolation menu: hold, linear and the CSS ease presets. */
-export const EASES: { label: string; ease: Ease }[] = [
-  { label: "Hold", ease: "hold" },
-  { label: "Linear", ease: "linear" },
-  { label: "Ease in", ease: [0.42, 0, 1, 1] },
-  { label: "Ease out", ease: [0, 0, 0.58, 1] },
-  { label: "Ease in-out", ease: [0.42, 0, 0.58, 1] },
-];
 
 export function selectedKeys(engine: Engine): string[] {
   return JSON.parse(engine.app.selected_keys()) as string[];
-}
-
-/** Sets the ease of the segments starting at the selected keys. */
-export function setEase(engine: Engine, ease: Ease) {
-  const keys = selectedKeys(engine);
-  if (keys.length > 0) engine.apply([{ type: "setEase", keys, ease }]);
 }
 
 export function copyKeys(engine: Engine): number {

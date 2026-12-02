@@ -50,6 +50,12 @@ export function ViewMenu() {
         >
           Canvas2D preview
         </DropdownMenuCheckboxItem>
+        <DropdownMenuCheckboxItem
+          checked={options.curves}
+          onCheckedChange={(v) => setViewOptions({ curves: v })}
+        >
+          Curves panel
+        </DropdownMenuCheckboxItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );

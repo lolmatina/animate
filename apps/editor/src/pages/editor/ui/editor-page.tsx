@@ -10,12 +10,13 @@ import { useExportShortcut } from "@/features/export-runtime";
 import { useProjectFileShortcuts } from "@/features/open-save-project";
 import { usePlaybackShortcuts } from "@/features/playback";
 import { useShortcuts } from "@/features/shortcuts";
-import { useApplyViewOptions } from "@/features/view-options";
+import { useApplyViewOptions, useViewOptions } from "@/features/view-options";
 import { EngineProvider, loadEngine, type Engine } from "@/shared/engine";
 import { projectStore } from "@/shared/lib";
 import { Button, SidePanel } from "@/shared/ui";
 import { Inspector } from "@/widgets/inspector";
 import { LayersPanel } from "@/widgets/layers-panel";
+import { CurvesPanel } from "@/widgets/curves";
 import { StatusBar } from "@/widgets/status-bar";
 import { Timeline } from "@/widgets/timeline";
 import { Toolbar } from "@/widgets/toolbar";
@@ -54,6 +55,7 @@ function Workspace({ id }: { id: string }) {
   useProjectFileShortcuts(id, name);
   useExportShortcut(name);
   const animate = useAnimate();
+  const view = useViewOptions();
   useEffect(() => {
     document.title = `${name} · AniMate`;
   }, [name]);
@@ -84,6 +86,18 @@ function Workspace({ id }: { id: string }) {
           <Inspector />
         </SidePanel>
       </main>
+      {animate.on && view.curves && (
+        <SidePanel
+          side="bottom"
+          label="Resize curves panel"
+          defaultWidth={220}
+          minWidth={120}
+          maxWidth={600}
+          storageKey="animate.curvesHeight"
+        >
+          <CurvesPanel />
+        </SidePanel>
+      )}
       {animate.on && (
         <SidePanel
           side="bottom"

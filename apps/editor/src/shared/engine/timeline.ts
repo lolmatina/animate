@@ -122,8 +122,11 @@ export function mountTimeline(
   };
 }
 
-/** Passes the theme's colors (in `TimelineRole` order) and font to the lanes. */
-function setTimelineTheme(engine: Engine) {
+/**
+ * Passes the theme's colors (in `TimelineRole` order) and font to the lanes
+ * and the curve editor.
+ */
+export function setTimelineTheme(engine: Engine) {
   const style = getComputedStyle(document.documentElement);
   const token = (name: string, fallback: string) =>
     style.getPropertyValue(name).trim() || fallback;
@@ -143,6 +146,12 @@ function setTimelineTheme(engine: Engine) {
       selection, // key-selected
       token("--playhead", "#f24822"), // playhead
       alpha(selection, "33"), // marquee
+      "rgba(255,255,255,0.06)", // grid
+      token("--curve", "#b4b6be"), // curve
+      token("--curve-x", "#f2545b"), // curve-x
+      token("--curve-y", "#3ecf8e"), // curve-y
+      token("--foreground", "#e8e8ea"), // handle
+      "rgba(255,255,255,0.05)", // flat-box
     ],
     `10px ${getComputedStyle(document.body).fontFamily}`,
   );

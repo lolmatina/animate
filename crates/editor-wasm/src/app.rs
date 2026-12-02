@@ -36,6 +36,8 @@ pub struct EditorApp {
     ruler_theme: RulerTheme,
     /// The timeline's key lanes canvas.
     timeline: Option<CanvasRenderingContext2d>,
+    /// The Curves panel's canvas.
+    curves: Option<CanvasRenderingContext2d>,
     timeline_theme: TimelineTheme,
     /// The Canvas2D parity preview, when shown.
     preview: Option<Preview>,
@@ -64,18 +66,24 @@ struct TimelineTheme {
 impl Default for TimelineTheme {
     fn default() -> Self {
         let colors = [
-            "#18181b",               // background
-            "#1c1c1f",               // ruler
-            "#2e2e33",               // border
-            "#5c5f6a",               // tick
-            "#9a9ca5",               // text
-            "rgba(56,139,253,0.10)", // row-selected
-            "rgba(0,0,0,0.25)",      // past-end
-            "#4b4e57",               // segment
-            "#c8cad0",               // key
-            "#388bfd",               // key-selected
-            "#f24822",               // playhead
-            "rgba(56,139,253,0.20)", // marquee
+            "#18181b",                // background
+            "#1c1c1f",                // ruler
+            "#2e2e33",                // border
+            "#5c5f6a",                // tick
+            "#9a9ca5",                // text
+            "rgba(56,139,253,0.10)",  // row-selected
+            "rgba(0,0,0,0.25)",       // past-end
+            "#4b4e57",                // segment
+            "#c8cad0",                // key
+            "#388bfd",                // key-selected
+            "#f24822",                // playhead
+            "rgba(56,139,253,0.20)",  // marquee
+            "#232327",                // grid
+            "#c8cad0",                // curve
+            "#f2545b",                // curve-x
+            "#3ecf8e",                // curve-y
+            "#e8e8ea",                // handle
+            "rgba(255,255,255,0.05)", // flat-box
         ];
         Self {
             colors: colors.map(String::from).to_vec(),
@@ -165,6 +173,7 @@ impl EditorApp {
             rulers: None,
             ruler_theme: RulerTheme::default(),
             timeline: None,
+            curves: None,
             timeline_theme: TimelineTheme::default(),
             preview: None,
             preview_geometry: Vec::new(),
@@ -237,8 +246,10 @@ impl EditorApp {
             self.draw_preview();
             self.ws.rendered();
         }
+        // The lanes and the curves share the time view and the dirty flag.
         if self.ws.take_timeline_dirty() {
             self.draw_timeline();
+            self.draw_curves();
         }
         playing
     }
@@ -362,6 +373,79 @@ impl EditorApp {
 
     pub fn timeline_cursor(&self, x: f32, y: f32) -> String {
         self.ws.timeline_cursor(x, y).name()
+    }
+
+    // ---- Curve editor (milestone 7) ----
+
+    /// The Curves panel's canvas; its backing store is sized by the host.
+    pub fn set_curves_canvas(&mut self, canvas: &HtmlCanvasElement) -> Result<(), JsError> {
+        self.curves = Some(context_2d(canvas)?);
+        self.ws.set_curves_size(0.0, 0.0);
+        Ok(())
+    }
+
+    /// The curves canvas size in CSS px; zero while the panel is hidden
+    /// (nothing is drawn then).
+    pub fn set_curves_size(&mut self, width: f32, height: f32) {
+        self.ws.set_curves_size(width, height);
+    }
+
+    pub fn curves_pointer_down(&mut self, x: f32, y: f32, flags: u32) {
+        self.ws.curves_pointer_down(pointer(x, y, flags));
+    }
+
+    pub fn curves_pointer_move(&mut self, x: f32, y: f32, flags: u32) {
+        self.ws.curves_pointer_move(pointer(x, y, flags));
+    }
+
+    pub fn curves_pointer_up(&mut self, x: f32, y: f32, flags: u32) {
+        self.ws.curves_pointer_up(pointer(x, y, flags));
+    }
+
+    /// Ctrl/Cmd zooms time, Alt zooms values, Shift pans time; otherwise
+    /// the wheel pans values.
+    pub fn curves_wheel(&mut self, dx: f32, dy: f32, x: f32, y: f32, flags: u32) {
+        self.ws.curves_wheel(dx, dy, pointer(x, y, flags));
+    }
+
+    /// A right-click on the curves: selects what is under the pointer and
+    /// returns whether to show the keys' menu.
+    pub fn curves_context_menu(&mut self, x: f32, y: f32, flags: u32) -> bool {
+        self.ws.curves_context_menu(pointer(x, y, flags))
+    }
+
+    pub fn curves_cursor(&self, x: f32, y: f32) -> String {
+        self.ws.curves_cursor(x, y).name()
+    }
+
+    /// Frames the shown curves' values.
+    pub fn fit_curves(&mut self) {
+        self.ws.fit_curves();
+    }
+
+    /// Picks a track for the curve editor (`toggle`: Shift or Ctrl/Cmd).
+    pub fn select_track(&mut self, node: &str, prop: &str, toggle: bool) {
+        self.ws.select_track_json(node, prop, toggle);
+    }
+
+    /// Selects every key of a track (the Curves panel's legend).
+    pub fn select_curve_keys(&mut self, node: &str, prop: &str) {
+        self.ws.select_curve_keys_json(node, prop);
+    }
+
+    /// The shown curves (the Curves panel's legend).
+    pub fn curve_tracks(&self) -> String {
+        self.ws.curve_tracks_json()
+    }
+
+    /// The selected keys' ease (the interpolation panel).
+    pub fn key_ease(&self) -> String {
+        self.ws.key_ease_json()
+    }
+
+    /// Every ease preset, in menu order.
+    pub fn ease_presets(&self) -> String {
+        animate_editor::json::ease_presets_json()
     }
 
     pub fn animate_state(&self) -> String {
@@ -817,12 +901,66 @@ impl EditorApp {
 
     /// Replays the timeline lanes' display list on its canvas.
     fn draw_timeline(&mut self) {
-        let Some(ctx) = &self.timeline else {
+        if self.timeline.is_none() {
             return;
-        };
+        }
         let items = self.ws.timeline_items();
-        let ratio = f64::from(self.pixel_ratio);
-        let theme = &self.timeline_theme;
+        if let Some(ctx) = &self.timeline {
+            replay(ctx, items, &self.timeline_theme, self.pixel_ratio);
+        }
+    }
+
+    /// Replays the curve editor's display list on its canvas (not while
+    /// the Curves panel is hidden).
+    fn draw_curves(&mut self) {
+        if self.curves.is_none() || self.ws.curves_size()[1] <= 0.0 {
+            return;
+        }
+        let items = self.ws.curves_items();
+        if let Some(ctx) = &self.curves {
+            replay(ctx, items, &self.timeline_theme, self.pixel_ratio);
+        }
+    }
+}
+
+/// Dashed strokes: 3 px on, 3 px off, as short strokes (no `js-sys` for
+/// `setLineDash`).
+fn dashes(ctx: &CanvasRenderingContext2d, points: &[[f64; 2]]) {
+    let mut phase = 0.0;
+    for w in points.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        let length = (b[0] - a[0]).hypot(b[1] - a[1]);
+        if length <= 0.0 {
+            continue;
+        }
+        let dir = [(b[0] - a[0]) / length, (b[1] - a[1]) / length];
+        let mut s = 0.0;
+        while s < length {
+            let on = (phase + s) % 6.0;
+            let e = if on < 3.0 {
+                (s + 3.0 - on).min(length)
+            } else {
+                (s + 6.0 - on).min(length)
+            };
+            if on < 3.0 {
+                ctx.move_to(a[0] + dir[0] * s, a[1] + dir[1] * s);
+                ctx.line_to(a[0] + dir[0] * e, a[1] + dir[1] * e);
+            }
+            s = e;
+        }
+        phase = (phase + length) % 6.0;
+    }
+}
+
+/// Replays a timeline or curves display list on a Canvas2D context.
+fn replay(
+    ctx: &CanvasRenderingContext2d,
+    items: Vec<TimelineItem>,
+    theme: &TimelineTheme,
+    pixel_ratio: f32,
+) {
+    {
+        let ratio = f64::from(pixel_ratio);
         let _ = ctx.set_transform(ratio, 0.0, 0.0, ratio, 0.0, 0.0);
         if let Some(c) = ctx.canvas() {
             ctx.clear_rect(
@@ -864,16 +1002,7 @@ impl EditorApp {
                         [f64::from(to[0]), f64::from(to[1])],
                     );
                     if dashed {
-                        // 3 px on, 3 px off.
-                        let length = (b[0] - a[0]).hypot(b[1] - a[1]);
-                        let dir = [(b[0] - a[0]) / length, (b[1] - a[1]) / length];
-                        let mut s = 0.0;
-                        while s < length {
-                            let e = (s + 3.0).min(length);
-                            ctx.move_to(a[0] + dir[0] * s, a[1] + dir[1] * s);
-                            ctx.line_to(a[0] + dir[0] * e, a[1] + dir[1] * e);
-                            s += 6.0;
-                        }
+                        dashes(ctx, &[a, b]);
                     } else {
                         ctx.move_to(a[0], a[1]);
                         ctx.line_to(b[0], b[1]);
@@ -911,6 +1040,58 @@ impl EditorApp {
                     ctx.set_fill_style_str(theme.color(role));
                     ctx.fill();
                     ctx.set_stroke_style_str(theme.color(TimelineRole::Background));
+                    ctx.stroke();
+                }
+                TimelineItem::Curve {
+                    from,
+                    c1,
+                    c2,
+                    to,
+                    dashed,
+                    width,
+                    role,
+                } => {
+                    let p = |v: [f32; 2]| [f64::from(v[0]), f64::from(v[1])];
+                    let (a, b, c, d) = (p(from), p(c1), p(c2), p(to));
+                    ctx.set_stroke_style_str(theme.color(role));
+                    ctx.set_line_width(width.into());
+                    ctx.begin_path();
+                    let straight = b == a && c == d;
+                    if dashed {
+                        let points: Vec<[f64; 2]> = if straight {
+                            vec![a, d]
+                        } else {
+                            (0..=24)
+                                .map(|i| {
+                                    let s = f64::from(i) / 24.0;
+                                    let r = 1.0 - s;
+                                    let (k0, k1, k2, k3) =
+                                        (r * r * r, 3.0 * r * r * s, 3.0 * r * s * s, s * s * s);
+                                    [
+                                        k0 * a[0] + k1 * b[0] + k2 * c[0] + k3 * d[0],
+                                        k0 * a[1] + k1 * b[1] + k2 * c[1] + k3 * d[1],
+                                    ]
+                                })
+                                .collect()
+                        };
+                        dashes(ctx, &points);
+                    } else {
+                        ctx.move_to(a[0], a[1]);
+                        if straight {
+                            ctx.line_to(d[0], d[1]);
+                        } else {
+                            ctx.bezier_curve_to(b[0], b[1], c[0], c[1], d[0], d[1]);
+                        }
+                    }
+                    ctx.stroke();
+                    ctx.set_line_width(1.0);
+                }
+                TimelineItem::Handle { at, role } => {
+                    ctx.begin_path();
+                    let _ = ctx.arc(at[0].into(), at[1].into(), 3.5, 0.0, std::f64::consts::TAU);
+                    ctx.set_fill_style_str(theme.color(TimelineRole::Background));
+                    ctx.fill();
+                    ctx.set_stroke_style_str(theme.color(role));
                     ctx.stroke();
                 }
             }

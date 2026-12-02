@@ -45,6 +45,7 @@ export async function loadEngine(json: string): Promise<Engine> {
     shared = new Engine(new EditorApp(canvas, json), canvas);
     shared.app.set_ruler_canvases(shared.rulers.top, shared.rulers.left);
     shared.app.set_timeline_canvas(shared.timeline);
+    shared.app.set_curves_canvas(shared.curves);
   }
   return shared;
 }
@@ -69,6 +70,8 @@ export class Engine {
   };
   /** The timeline's key lanes, mounted by the timeline widget. */
   readonly timeline = document.createElement("canvas");
+  /** The curve editor's canvas, mounted by the Curves panel. */
+  readonly curves = document.createElement("canvas");
 
   constructor(
     readonly app: EditorApp,

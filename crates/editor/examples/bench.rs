@@ -159,11 +159,66 @@ fn main() {
         n += 1.0;
         let delta = (n % 10.0) / 60.0;
         editor
-            .update(|tx| tx.move_keys(&ids, delta, Some(60.0)))
+            .update(|tx| tx.move_keys(&ids, delta, 0.0, Some(60.0)))
             .unwrap();
     });
     editor.commit();
     editor.set_mode(EditMode::Design);
     time("save", 20, || editor.save());
     time("export (with load check)", 20, || editor.export().unwrap());
+
+    // Curve editor (milestone 7): a handle drag update on the workspace
+    // (pointer to ease, one `set_ease`, projection patched), and the
+    // graph's display list with 20 shown tracks.
+    let mut ws = Workspace::new(Editor::open(&json).unwrap());
+    ws.set_viewport(1200.0, 800.0);
+    ws.set_animate(true);
+    ws.set_timeline_size(1000.0, 240.0);
+    ws.set_curves_size(1000.0, 300.0);
+    let animated: Vec<NodeKey> = {
+        let doc = ws.editor.doc();
+        let a = ws.animation().unwrap();
+        doc.animation(a)
+            .unwrap()
+            .tracks
+            .iter()
+            .map(|t| t.node)
+            .collect()
+    };
+    ws.editor.select(Selection::nodes(vec![animated[0]]));
+    let key = ws
+        .editor
+        .doc()
+        .animation(ws.animation().unwrap())
+        .unwrap()
+        .tracks[0]
+        .keys[0]
+        .id;
+    ws.editor.select(Selection {
+        keys: vec![key],
+        ..ws.editor.selection().clone()
+    });
+    ws.curves_items();
+    // The out handle of `[0.4, 0, 0.2, 1]` on 0 → 90 over 1 s.
+    let handle = Pointer::at(ws.timeline_x(0.4), ws.curves_y(0.0));
+    let revision = ws.editor.projection(artboard).unwrap().revision();
+    ws.curves_pointer_down(handle);
+    let mut step = 0.0;
+    time("curve handle drag update", 200, || {
+        step += 1.0;
+        ws.curves_pointer_move(Pointer::at(
+            handle.x + 4.0 + step % 50.0,
+            handle.y - 10.0 - step % 80.0,
+        ));
+    });
+    ws.curves_pointer_up(Pointer::at(handle.x + 10.0, handle.y - 20.0));
+    assert_eq!(
+        ws.editor.projection(artboard).unwrap().revision(),
+        revision,
+        "handle drags patch"
+    );
+    assert_eq!(ws.editor.undo_label(), Some("Edit curve"));
+    ws.editor.select(Selection::nodes(animated[..20].to_vec()));
+    assert_eq!(ws.curve_tracks().0.len(), 20);
+    time("curves display list (20)", 200, || ws.curves_items().len());
 }

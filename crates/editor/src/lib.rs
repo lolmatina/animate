@@ -15,6 +15,7 @@
 
 mod changes;
 pub mod commands;
+pub mod easing;
 mod editor;
 pub mod geom;
 pub mod io;
@@ -37,6 +38,7 @@ pub use snap::SnapSettings;
 pub use workspace::{
     Camera, CursorHint, OverlayItem, Pointer, Tool, Workspace,
     animate::DEFAULT_FPS,
+    graph::{CURVES_RULER, CurveTrack, FLAT_BOX, HandleSide},
     rulers::{RULER_SIZE, RulerItem, RulerRole},
     timeline::{KeyShape, ROW_HEIGHT, TIMELINE_RULER, TimelineItem, TimelineRole, TimelineRow},
 };

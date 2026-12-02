@@ -147,7 +147,7 @@ As implemented in milestone 2 (`crates/editor/tests`): "equal" compares saved pr
 - **Colors** come from the app's theme tokens (CSS custom properties), read by TS at startup and on theme change and passed to Rust, so the canvases match the Tailwind theme.
 - **Time units**: the file stores seconds; the timeline shows frames at the animation's `fps` (default 60). With snapping on, keys land on frames, stored as `frame / fps`.
 
-### 5.3 Curve editor semantics — Proposed
+### 5.3 Curve editor semantics — Agreed (milestone 7; details in "Milestone 7 plan" and "Milestone 7 — settled details")
 
 - It shows a **value graph** of the selected number tracks (colors have key lanes but no curve). Each segment's cubic-Bézier ease (normalized per segment, Phase 1 doc §3.1) maps directly to handle positions in value space: handle `(x, y)` is drawn at `(t0 + x·Δt, v0 + y·Δv)`.
 - Dragging a handle writes the ease back. `x` is clamped to [0, 1] (a format rule); `y` is free, so overshoot works.
@@ -457,6 +457,72 @@ Implemented as planned in "Milestone 6 plan" (section 10), with key edits patche
 
 **Tests:** `crates/editor/tests/animate.rs` (12: entering and leaving Animate mode, a new animation for an empty artboard, keyed drags as one step, patching without rebuild, key IDs and eases kept, resize as scale, refused structure edits, inspector JSON at the playhead, toggles, eases and deletes, playback and loop modes, frame snapping, new animations and undo), `crates/editor/tests/timeline.rs` (11: rows, the lanes display list against `tests/timeline.golden`, scrub, click and Shift-click, box select, key drag with and without snapping, replacing a key, Escape, copy and paste across layers and times, the context menu, zoom), unit tests for frame ticks; the randomized test gained an Animate-mode step (keyed edits as transactions and gestures, a refused structure edit) and a key step (eases, key moves). Vitest covers the new topics. Playwright `animate.spec.ts` (project `editor`): keyframe in Animate mode, scrub and play (pixels at two times, the frame display after pausing); key drag on the timeline with undo (pixels); the interpolation menu, a refused delete with its message, and Design mode showing base values; the Canvas2D preview against the expected pixels at two times.
 
+### Milestone 7 — settled details
+
+Implemented as planned in "Milestone 7 plan" (section 10), with the curve editor in its own panel and the easings.net family in the presets (both decided at review). What the plan left open or the implementation settled:
+
+**Native (`animate-editor`):**
+
+- **Modules:** `easing` (`PRESETS`: 30 presets in menu order, `preset_named`, `preset_of`, `same_ease` within 1e-4, `LINEAR_AS_CUBIC`), `workspace/graph` (shown tracks, value view, segments in screen space, hit testing, the Curves panel's pointer, wheel, context menu and cursor, display list). The milestone 6 `EASE_IN`/`EASE_OUT`/`EASE_IN_OUT` constants are gone (the presets replace them).
+- **`move_keys(ids, dt, dv, fps)`**: a value delta for number keys; a non-zero `dv` on a color key is refused ("Color keys have no value to drag."). A value-only drag (no horizontal travel) passes no `fps`, so off-frame keys keep their times.
+- **Shown tracks:** `curve_tracks()` returns the number tracks to draw and how many color tracks were left out. Track order is the track list's (layers top first, then property order), collapsed layers included. The pick (`select_track`, toggled with Shift or Ctrl/Cmd) is dropped when the node selection changes (checked in `Workspace::collect`). A click on a node row therefore shows that layer's number tracks. `select_curve_keys` (the legend) selects every key of a track.
+- **Value view:** fitted when the set of shown tracks changes or the panel's height changes. The fit includes cubic handle values. When a flat segment exists, the top padding grows by the 48 px box. A single value (or all equal) gets ±max(10 %, 1) around it. Value zoom is 1e-4 to 1e6 px per unit. Grid steps are 1, 2 or 5 × 10ⁿ, at least 30 px apart, with labels at the left edge (no "-0").
+- **Drawing:** a segment is one `Curve` item (controls on the ends for a straight line). Hold is a solid flat line plus a dashed vertical step. The flat extensions before the first key and after the last are dashed. Selected keys are drawn after the others, because curves often share a key's place (ease presets on equal end values). Handles are hidden on Hold segments and on zero-length segments (two keys at one time, a jump). The flat box is a `FlatBox` rect, the normalized ease is dashed in the `Handle` role, and the in handle hangs from the box's top-right corner.
+- **Interactions:** a press on a segment selects both of its keys and drags them like keys. Shift-drag keeps the axis the pointer moved along most, measured from the press. The middle button or Space pans both axes (time through `timeline_wheel`, so the lanes follow). Handle drags keep the segment's frame from the press: the ends, the flat flag, and the line's screen y for the box.
+- **One dirty flag for both canvases** (instead of the plan's own flag): the time view is shared, so a time pan or zoom needs both redrawn anyway; a value pan redraws the lanes too, which is cheap. `editor-wasm` draws the curves only while their size is non-zero (the panel is mounted).
+- **Not done from the plan:** the slightly thicker hovered curve. The cursor already changes over keys, handles and curves.
+
+**Boundary (`json`, `EditorApp`):**
+
+- Queries: `ease_presets` (name, label, group, family, ease in the file's form), `key_ease` (keys, segments, the common ease or `null`, `mixed`, the matching preset name), `curve_tracks` (`tracks`: node, prop, label, layer name/type/id, color role; `colors`). `timeline_rows` gains `trackSelected` and `graph`.
+- `EditorApp`: `set_curves_canvas`, `set_curves_size` (0 while hidden), `curves_pointer_down/move/up`, `curves_wheel(dx, dy, x, y, flags)`, `curves_context_menu`, `curves_cursor`, `fit_curves`, `select_track`, `select_curve_keys`, `curve_tracks`, `key_ease`, `ease_presets`. `TimelineRole` gains `grid`, `curve`, `curve-x`, `curve-y`, `handle` and `flat-box`, appended in that order, so `set_timeline_theme` takes 18 colors. `TimelineItem` gains `Curve` and `Handle`. The lanes and the curves share one replay function. Dashed curves are drawn as short strokes over 24 sampled points, with the dash phase carried across pieces.
+- No new command: handle drags and the panel use `setEase` (as gestures where they drag or scrub).
+
+**`apps/editor`:**
+
+- **Slices:**
+  - `widgets/curves` (`CurvesPanel`: a 224 px legend column matching the track list, with a Fit button in its header, and the curves canvas wrapped in the keys' context menu; hints for no animation, colors only, and nothing selected).
+  - `features/edit-interpolation` (`InterpolationSection`: the Hold | Linear | Cubic switch, the preset dropdown with the "More" families as submenus, the `CurvePreview` SVG (160 × 120, range at least −0.25…1.25, frozen during a drag), four `NumberField`s with x clamped to [0, 1]; "Mixed" shows a note instead of numbers; the last key's note).
+  - `entities/animation` `model/eases.ts` (`easePresets`, `usePresetMenu`, `useKeyEase`, `useCurveTracks`, `setSelectedEase`, `cubicOf`).
+  - `features/view-options` (the `curves` option, `CurvesToggle`, the View menu's "Curves panel").
+  - `features/edit-keys`: the presets as checkbox items, with "More" as a submenu.
+  - `shared/engine/curves.ts` (`mountCurves`, which handles `F` while hovered and the middle-button pan).
+  - `shared/ui` exports the menus' submenu parts and `ContextMenuCheckboxItem`.
+- **Layout:** the Curves panel is a bottom `SidePanel` above the timeline (220 px, 120–600, `animate.curvesHeight`). Selecting a property row in the track list sets the curve pick: a plain click picks that row, Shift or Ctrl/Cmd adds or removes it. A dot marks rows shown in the graph. The interpolation section is the first in the inspector in Animate mode while keys are selected.
+- **Theme tokens:** `--curve`, `--curve-x` (`#f2545b`) and `--curve-y` (`#3ecf8e`), as Tailwind colors too (legend swatches).
+
+**Measured:**
+
+- Native bench (1,000 nodes, 300 tracks): curve handle drag update **0.126 ms** median (p95 0.163), no rebuild (asserted); the curves display list with 20 shown tracks takes 0.203 ms.
+- Browser (release build, SwiftShader, `easing` fixture): a handle drag update averages 0.02 ms, and with the redraw of the GL canvas, the lanes and the curves 0.46–0.76 ms.
+- Editor wasm 338.9 → **354.5 KB gzipped** (+15.6 KB; 871.0 KB raw).
+- Runtime unchanged at 152.5 KB; its wasm is byte-identical to milestone 6's (same SHA-256).
+
+**Stress test during this milestone:** it failed locally on p95 (8.3–9.7 ms; medians 4.5–6.0 ms) in most runs, and passed in others (p95 4.1–4.2 ms), with the CPU at 5–38 % around the runs. A build of the milestone 6 commit in a separate worktree has a byte-identical runtime wasm and stress page. Run alternately with this milestone, it showed the same two outcomes (HEAD p95 4.2 / 8.9 / 9.5 ms; this milestone 4.2 / 9.1 / 9.7 ms). So the failures come from this machine's state, not this milestone.
+
+**Tests:**
+
+- `crates/editor/tests/graph.rs` (13):
+  - shown tracks, the pick and the selection rule;
+  - the display list against `tests/graph.golden`;
+  - handle drags (overshoot, x clamped, in handle, one step, no rebuild, undo);
+  - Linear to cubic; the flat box;
+  - Alt for a handle on its key;
+  - key drags in time and value (frame snapping, Shift, Ctrl);
+  - only shown keys move;
+  - segment clicks, Shift-clicks, box select;
+  - Escape; the context menu;
+  - zoom, pan and fit (time shared with the lanes);
+  - the interpolation queries.
+- Unit tests: presets (valid, unique, 21 in "More"), value steps and labels, cubic points.
+- The randomized test gained a curve step: handle-drag gestures with overshooting eases, and key drags in time and value with and without frame snapping, checked against fresh builds at every update.
+- Playwright `curves.spec.ts` (project `editor`, 1200 × 900 viewport):
+  - the panel above the timeline, with aligned time columns and the track pick;
+  - a handle drag changing the rect's pixels at frame 15, with undo;
+  - a key value drag;
+  - the interpolation panel's Back out preset (pixels), a "More" family, a typed X1 and a preview handle drag.
+- `animate.spec.ts` now finds the presets as `menuitemcheckbox`.
+
 ## 9. Open items
 
 - **WebGL context loss** stays unhandled (Phase 1 §9, left for later by decision). The editor keeps one context open for hours, so this is a real risk there; it shows a reload message, and autosave limits the damage.
@@ -474,7 +540,7 @@ Each milestone ends with all CI checks green and a visual check in the browser (
 4. ✅ **Persistence and export.** ProjectStore with IndexedDB autosave, projects page (routes in "Milestone 4 — settled details", end of section 8), open/save with File System Access and fallbacks, `.anim` export with load check.
 5. ✅ **Drawing tools.** Rectangle and ellipse tools, pen tool and path editing (handle modes, contours), group/ungroup, make clip/release, convert to path, snapping with the R-tree (pixels, objects, artboards), rulers and guides with guide snapping. Plan below; settled details, sizes and tests in "Milestone 5 — settled details" (end of section 8).
 6. ✅ **Animate.** Design/Animate modes, animation list, timeline (track list, key lanes, ruler, playhead, scrubbing, playback, key select/drag/copy, interpolation, frame snapping), Canvas2D parity preview. Plan below; settled details, sizes and tests in "Milestone 6 — settled details" (end of section 8).
-7. **Curve editor.** Value graph, handle editing, flat-segment box, presets.
+7. ✅ **Curve editor.** Value graph in a Curves panel above the timeline, handle editing, flat-segment box, key drags in time and value, presets (with the easings.net family), interpolation panel. Plan below; settled details, sizes and tests in "Milestone 7 — settled details" (end of section 8).
 8. **SVG import.** `usvg` mapping, gradient transforms, clip paths, import report, paste; size measured; browser comparison against Chrome's SVG rendering.
 9. **Hardening.** Benchmark document and editor performance tests in CI, the remaining Playwright flows (WYSIWYG check), README roadmap Status and CLAUDE.md updates.
 
@@ -627,3 +693,82 @@ Recommendations for the open details:
 `animate-render-canvas2d` in the editor wasm is measured when added (estimate: 15–30 KB gzipped).
 
 **Not in this milestone:** curve editor and handle dragging (milestone 7), node copy/paste, onion skinning, work area (v1), per-key default ease settings.
+
+### Milestone 7 plan — approved
+
+Order of work. As in milestones 5 and 6, each step ends with native tests (scripted pointer sequences checked against the document and undo), its JSON boundary, its UI, and a look in the browser.
+
+1. **Graph model and display list** (`workspace/graph.rs`, next to `workspace/timeline.rs`): the shown tracks, the value view, curves, keys, handles, the flat-segment box, value labels. Text golden `tests/graph.golden`.
+2. **Editing core** (`keying`): ease handle writes and key value moves as checked edits on `Tx`; projection patched in place (no rebuild per update, asserted). The randomized test gains both edits.
+3. **Graph interactions:** select and box select, key drag (time and value), handle drag (Linear → cubic, flat box), pan, zoom, fit, Escape, the context menu. One undo step per gesture.
+4. **Presets and the interpolation panel's boundary** (`ease_presets`, the selected keys' ease query); the timeline's key menu gets the presets.
+5. **`editor-wasm`:** the curves canvas (its own canvas and entry points, new display-list items, theme roles). Measure the editor wasm before and after. Bench: handle drag update.
+6. **App:** `widgets/curves` (the Curves panel), its toggle, track row selection, `features/edit-interpolation` (the panel in the inspector), presets in the key menu and the graph's context menu.
+7. **Playwright flows, all checks, doc updates.**
+
+Recommendations for the open details:
+
+**Where the curve editor lives: a separate Curves panel (decided at review).** Keys and curves are visible at once.
+- **Placement:** docked in Animate mode as a full-width bottom panel **directly above the timeline** (a second `SidePanel` with the bottom side; height 220 px by default, 120–600, resized from its top edge, kept in `localStorage` as `animate.curvesHeight`). Shown or hidden by a **Curves** toggle button in the timeline header and in the View menu (`localStorage`); hidden by default. Floating or undocking the panel is not in this milestone.
+- **Layout:** a 220 px left column (the timeline track list's width) holds a DOM **legend** of the shown curves (color swatch, layer and property name; clicking one selects its keys), and to its right the curves canvas with its own 24 px time ruler and playhead. Because both panels have the same left column width, the curves canvas sits exactly above the key lanes.
+- **Time axis shared with the timeline:** one time view in the `Workspace`, so zooming or panning time in either panel moves both and the columns of frames stay aligned. Scrubbing in either ruler moves the one playhead.
+- **Track picking stays in the timeline's track list** (below), so there is one place to choose tracks.
+- **Own canvas and entry points:** `set_curves_canvas`, `set_curves_size`, `curves_pointer_down/move/up`, `curves_wheel`, `curves_context_menu`, `curves_cursor`, and a dirty flag of its own (`take_curves_dirty`), redrawn when the timeline, time, selection or the curves view change. The display list reuses `TimelineItem` (and the replay code in `editor-wasm`) and `set_timeline_theme`'s colors.
+
+**Which tracks show.**
+- Property rows in the track list become selectable (workspace state, not undoable): click selects one track, Shift/Ctrl/Cmd-click toggles; clicking a node row still selects the node and also selects all of its number tracks. Selected property rows are highlighted.
+- The graph shows the **selected number tracks**; with none selected, all number tracks of the selected nodes. Color tracks never show a curve (they keep their lanes in Keys view); if only colors are selected the graph says "Color tracks have no curve".
+- The key selection is shared with the lanes (same `KeyId` set): keys selected in one panel show selected in the other.
+
+**Value graph.**
+- **One absolute value axis** for all shown tracks, in the document's units (the inspector's numbers: px, degrees, scale factors, opacity 0–1). Values grow upward. Labels at the left edge of the canvas over horizontal grid lines, steps 1, 2 or 5 × 10ⁿ, at least 30 px apart (the rulers' rule). (Alternative: a normalized −1…1 view per track, After Effects' "normalized" option; not in this milestone.)
+- **Segments are drawn exactly**: a cubic ease `(x1, y1, x2, y2)` on a segment from `(t0, v0)` to `(t1, v1)` is the Bézier with control points `(t0 + x1·Δt, v0 + y1·Δv)` and `(t0 + x2·Δt, v0 + y2·Δv)` in (time, value) space (§5.3), and screen space is an affine map of it, so each segment is one cubic path item with no sampling. Linear is a straight line; Hold is a step (flat to `t1`, then vertical, dashed like the lanes' hold bar). Before the first key and after the last, the curve continues flat to the view's edges (fainter), as the runtime holds the end values.
+- **Curve colors** by property: X red, Y green, others in a neutral curve color (theme roles `curve-x`, `curve-y`, `curve`); keys use the lanes' key shapes and the accent when selected; hovered curve slightly thicker. Past-end shading and the playhead as in the lanes.
+- **Handles** show on segments next to a selected key: the out handle of the segment it starts, the in handle of the segment it ends (After Effects and Rive show only the selected keys' handles; all handles at once is unreadable with many keys). A handle is a small circle with a line to its key.
+- **Linear segments** show their handles at `(1/3, 1/3)` and `(2/3, 2/3)` (on the line); dragging one makes the segment `cubic(1/3, 1/3, 2/3, 2/3)` with the dragged handle moved, which looks identical until moved. **Hold segments** show no handles (change them with the menu or panel).
+- **Flat segments** (`|Δv| ≤ 1e-6 · max(1, |v0|)`, including after a value drag makes them so): the value line is drawn flat; above it, a box spanning `t0…t1` horizontally and 48 px tall (bottom edge on the line = ease value 0, top = 1) shows the normalized ease curve (dashed) with its handles. Handle `y` maps to the box, so it can go above or below it (overshoot). When the segment stops being flat, its handles go back to value space.
+
+**Graph interactions** (all in `animate-editor`; one undo step per gesture, Escape cancels):
+- **Hit priority:** keys, then handles, then curves, then empty space. Alt-press grabs the handle under a key (an `ease-out` handle sits on its key: `x1 = y1 = 0`).
+- **Click** a key selects it (Shift toggles); click a curve selects the keys at both ends of that segment; empty space clears the key selection and starts a box select (Shift adds).
+- **Key drag** ("Move keys"): moves the selected keys that are shown in the graph (selected keys of hidden tracks stay put) by the same time delta (frame-snapped, ≥ 0, Ctrl/Cmd turns snapping off, landing on an unselected key replaces it, as in the lanes) and the same value delta. Shift locks the drag to the axis it moved along most. No value snapping. Eases keep their numbers, so handles move with the keys (a curve's shape scales with `Δv`; a sign flip of `Δv` flips it, which is what the format means).
+- **Handle drag** ("Edit curve"): writes the segment's ease: `x = (t − t0)/Δt` clamped to [0, 1], `y = (v − v0)/Δv` unclamped (or from the flat box). Handles of different segments are independent (no tangent linking across a key; see "not in it").
+- **View:** the time axis zooms and pans as in the lanes (Ctrl/Cmd+wheel zooms time around the pointer, Shift+wheel pans time). Plain wheel pans values, Alt+wheel zooms values around the pointer, middle-drag or Space-drag pans both. **Fit** (a button in the Curves panel's corner and `F` while the pointer is over the curves canvas) frames the shown tracks' values between the view's top and bottom with 16 px padding, including handle positions so overshoots are visible; the graph fits automatically when the set of shown tracks changes. Time fit stays the lanes' (fitted to the duration).
+- **Context menu** on keys or curves (selects first, as in the lanes): the presets, then Copy, Paste, Delete (the lanes' actions).
+- **Scrub** in the Curves panel's ruler and playback work as in the lanes.
+
+**Presets.** One list in Rust (`animate_editor::easing::PRESETS`, name + ease), exposed by a JSON query so the timeline's key menu, the graph's context menu and the panel share it:
+
+| Group | Presets (cubic-bezier) |
+|---|---|
+| Basic | Hold, Linear |
+| CSS | Ease (0.25, 0.1, 0.25, 1), Ease in (0.42, 0, 1, 1), Ease out (0, 0, 0.58, 1), Ease in-out (0.42, 0, 0.58, 1) |
+| Back (overshoot) | Back in (0.36, 0, 0.66, −0.56), Back out (0.34, 1.56, 0.64, 1), Back in-out (0.68, −0.6, 0.32, 1.6) |
+| More (easings.net cubic family, decided at review) | Sine in (0.12, 0, 0.39, 0), out (0.61, 1, 0.88, 1), in-out (0.37, 0, 0.63, 1); Quad in (0.11, 0, 0.5, 0), out (0.5, 1, 0.89, 1), in-out (0.45, 0, 0.55, 1); Cubic in (0.32, 0, 0.67, 0), out (0.33, 1, 0.68, 1), in-out (0.65, 0, 0.35, 1); Quart in (0.5, 0, 0.75, 0), out (0.25, 1, 0.5, 1), in-out (0.76, 0, 0.24, 1); Quint in (0.64, 0, 0.78, 0), out (0.22, 1, 0.36, 1), in-out (0.83, 0, 0.17, 1); Expo in (0.7, 0, 0.84, 0), out (0.16, 1, 0.3, 1), in-out (0.87, 0, 0.13, 1); Circ in (0.55, 0, 1, 0.45), out (0, 0.55, 0.45, 1), in-out (0.85, 0, 0.15, 1) |
+
+The milestone 6 menu items keep their values (they are the CSS ones). Basic, CSS and Back are top-level menu items; **More** is a submenu with one entry per family (Sine, Quad, Cubic, Quart, Quint, Expo, Circ), each opening In, Out, In-out. The panel's preset dropdown uses the same groups. A preset applies to the segments that start at the selected keys ("Change interpolation"). The panel and the menu show a check on the preset that equals the current ease (within 1e-4).
+
+**Interpolation panel** (`features/edit-interpolation`): an **Interpolation** section at the top of the inspector in Animate mode while keys are selected (Rive shows it in the same place); node sections follow as before.
+- Hold | Linear | Cubic segmented control; a preset dropdown; a **curve preview** 160 px wide with the normalized curve and two draggable handles; the four numbers `x1 y1 x2 y2` as `NumberField`s (x clamped to [0, 1], y free, scrubbable).
+- The preview is SVG drawn by React (one normalized cubic; no Rust display list needed). Its vertical range grows to include overshooting handles (at least −0.25…1.25). Handle drags and scrubbed numbers are panel gestures through the existing JSON gesture calls (`begin`/`update`/`commit` with `setEase`), one undo step each.
+- Several selected keys with different eases show "Mixed" (empty preview, empty numbers); any edit sets all of them. Keys that start no segment (the last key of a track) are counted out; if no selected key starts a segment, the panel says "The last key has no interpolation" and is disabled.
+
+**Editing core.**
+- `set_ease` (milestone 6) is enough for handle writes: a gesture update calls it with the new ease of one key. The gesture re-runs from the state before it (`Editor::update`), and the projection is patched in place by `Projection::patch_animations` (eases and the curve table), never rebuilt; the test asserts it as milestone 6 did.
+- New: `move_keys` gains a value delta (`move_keys(ids, dt, dv, fps)`, number keys only; colors refuse a value delta), so a graph drag is one edit per update and patches in place too.
+- JSON: `setEase` is unchanged; new query `easePresets` (name, group, ease) and `keyEase` (for the selected keys: `none`, `mixed` or the common ease, the number of segments); `timelineRows` gains `graph` (row shown in the graph) and `trackSelected`. new query `curveTracks` (the legend: node, prop, label, color role). `EditorApp` gains the Curves panel's entry points (above), `fit_curves` and `select_tracks`. `TimelineItem` gains `Cubic { from, c1, c2, to, dashed, width, role }` and `Handle { at, role }`; `TimelineRole` gains `grid`, `curve`, `curve-x`, `curve-y`, `handle`, `flat-box`.
+
+**Performance.** The bench gains a curve-handle drag update on the 1,000-node document (expected about the milestone 6 keyed drag, 0.1 ms: one `set_ease` plus a patch) and the graph display list for 20 shown tracks. Both reported as medians; the handle drag also timed in the browser.
+
+**Size.** Expected editor wasm growth 10–25 KB gzipped (graph module, presets, JSON); measured before and after. The runtime is unchanged (no runtime crate is touched; the runtime wasm should stay byte-identical).
+
+**Tests.** `crates/editor/tests/graph.rs`: the display list against `tests/graph.golden` (cubic, linear, hold and flat segments, handles of a selected key, labels, past end); handle drag writes the ease (x clamped, y overshooting) with one undo step and no rebuild; dragging out of Linear makes a cubic; the flat box; Hold shows no handles; Alt grabs a handle under a key; key drag in time and value with frame snapping, Shift axis lock and Ctrl without snapping; only shown keys move; box select; curve click; fit, pan and zoom; Escape; presets and the context menu; track selection rules (none selected → the selected nodes' number tracks; colors left out). JSON tests for the new queries. The randomized test gains an ease-handle step (a gesture of `set_ease` updates with random handles) and a value-drag step, checked against fresh builds as before. A test that time zoom in the curves canvas moves the lanes' view too. Playwright `curves.spec.ts` (project `editor`): open the Curves panel (checks it sits above the timeline with aligned time columns), drag a handle and check the artwork's pixels at a mid time change, then undo restores them; pick a preset in the interpolation panel and check the pixels; type a number in the panel; a key value drag in the graph.
+
+**Elastic easing — an option, not in the plan unless you approve it.** Elastic (and bounce) can't be one cubic Bézier, so it would need a new ease kind in the format and the runtime:
+- **Format:** a new ease value, for example `{"elastic": {"amplitude": 1, "period": 0.3, "mode": "out"}}`. Format version 1 has not been released, so it can be added to version 1 without a migration; after a release it would be a version bump.
+- **Runtime:** an `Ease::Elastic` variant evaluated with `powf` and `sin`. Estimated +0.5–3 KB gzipped (depending on whether `powf` pulls in new libm code; `sin` is likely linked already), measured with the `size_probe` method before deciding. Both backends are unaffected (easing is evaluation only).
+- **Tests and docs:** a new fixture with `.golden` and `.draw.golden` files, Windows snapshot baselines for it (both backends at start/middle/end), a loader error test for bad parameters, and a note in the Phase 1 design doc (§3.1, easing) and README's format draft.
+- **Editor:** presets, the panel (amplitude and period fields instead of handles), and the graph drawing the segment as a sampled polyline with no handles.
+- **Recommendation:** not now. The Back presets give overshoot with the existing format; an elastic settle can be keyed by hand. Revisit with user demand (Rive and Lottie authors mostly use keyed bounces).
+
+**Not in this milestone:** elastic and bounce (above, unless approved), tangent linking across a key (smooth/auto-Bézier keys whose in and out handles stay aligned), a normalized per-track value view, value snapping, editing a key's time or value in number fields, curves for colors, a speed graph, path morphing and W/H/R animation (v1, decided).

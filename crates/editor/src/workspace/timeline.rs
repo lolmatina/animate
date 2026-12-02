@@ -50,6 +50,16 @@ pub enum TimelineRole {
     Playhead,
     /// The box select rectangle (filled and outlined).
     Marquee,
+    /// The curve editor's value grid lines.
+    Grid,
+    /// A curve of a property other than X and Y.
+    Curve,
+    CurveX,
+    CurveY,
+    /// Ease handles and their lines.
+    Handle,
+    /// The box a flat segment's ease is shown in.
+    FlatBox,
 }
 
 impl TimelineRole {
@@ -67,6 +77,12 @@ impl TimelineRole {
             Self::KeySelected => "key-selected",
             Self::Playhead => "playhead",
             Self::Marquee => "marquee",
+            Self::Grid => "grid",
+            Self::Curve => "curve",
+            Self::CurveX => "curve-x",
+            Self::CurveY => "curve-y",
+            Self::Handle => "handle",
+            Self::FlatBox => "flat-box",
         }
     }
 }
@@ -83,7 +99,7 @@ pub enum KeyShape {
 }
 
 impl KeyShape {
-    fn of(ease: Ease) -> Self {
+    pub(crate) fn of(ease: Ease) -> Self {
         match ease {
             Ease::Linear => Self::Diamond,
             Ease::Hold => Self::Square,
@@ -129,6 +145,19 @@ pub enum TimelineItem {
         size: f32,
         role: TimelineRole,
     },
+    /// A cubic Bézier stroke (a straight line when the controls sit on the
+    /// ends), `width` CSS px wide.
+    Curve {
+        from: [f32; 2],
+        c1: [f32; 2],
+        c2: [f32; 2],
+        to: [f32; 2],
+        dashed: bool,
+        width: f32,
+        role: TimelineRole,
+    },
+    /// An ease handle: a small circle centered at `at`.
+    Handle { at: [f32; 2], role: TimelineRole },
 }
 
 impl std::fmt::Display for TimelineItem {
@@ -166,6 +195,29 @@ impl std::fmt::Display for TimelineItem {
                 shape.name(),
                 role.name()
             ),
+            Self::Curve {
+                from,
+                c1,
+                c2,
+                to,
+                dashed,
+                width,
+                role,
+            } => write!(
+                f,
+                "curve {} {} {} {} {} {} {} {}{} {width} {}",
+                from[0],
+                from[1],
+                c1[0],
+                c1[1],
+                c2[0],
+                c2[1],
+                to[0],
+                to[1],
+                if *dashed { " dashed" } else { "" },
+                role.name()
+            ),
+            Self::Handle { at, role } => write!(f, "handle {} {} {}", at[0], at[1], role.name()),
         }
     }
 }
@@ -526,7 +578,7 @@ impl Workspace {
             TimelineDrag::Keys { start, ids } => {
                 let delta = (pos[0] - start) / self.timeline.pps;
                 let fps = (!p.ctrl).then(|| self.fps());
-                let result = self.editor.update(|tx| tx.move_keys(&ids, delta, fps));
+                let result = self.editor.update(|tx| tx.move_keys(&ids, delta, 0.0, fps));
                 self.report(result);
                 TimelineDrag::Keys { start, ids }
             }
@@ -715,7 +767,6 @@ impl Workspace {
         let Some(animation) = self.animation() else {
             return items;
         };
-        let fps = self.fps();
         let duration = self.duration();
         let selected_nodes: HashSet<NodeKey> =
             self.editor.selection().nodes.iter().copied().collect();
@@ -796,7 +847,26 @@ impl Workspace {
                 });
             }
         }
-        // The time ruler, in frames.
+        self.push_time_ruler(&mut items, width, height);
+        // Box select.
+        if let Some(TimelineDrag::Marquee { start, current, .. }) = &self.timeline.drag {
+            items.push(TimelineItem::Rect {
+                x: start[0].min(current[0]),
+                y: start[1].min(current[1]),
+                w: (start[0] - current[0]).abs(),
+                h: (start[1] - current[1]).abs(),
+                role: TimelineRole::Marquee,
+            });
+        }
+        self.push_playhead(&mut items, width, height);
+        items
+    }
+
+    /// The time ruler in frames, its bottom border and the end line (the
+    /// lanes and the curve editor share them).
+    pub(crate) fn push_time_ruler(&self, items: &mut Vec<TimelineItem>, width: f32, height: f32) {
+        let fps = self.fps();
+        let end = crisp(self.timeline_x(self.duration()));
         items.push(TimelineItem::Rect {
             x: 0.0,
             y: 0.0,
@@ -850,17 +920,10 @@ impl Workspace {
                 role: TimelineRole::Border,
             });
         }
-        // Box select.
-        if let Some(TimelineDrag::Marquee { start, current, .. }) = &self.timeline.drag {
-            items.push(TimelineItem::Rect {
-                x: start[0].min(current[0]),
-                y: start[1].min(current[1]),
-                w: (start[0] - current[0]).abs(),
-                h: (start[1] - current[1]).abs(),
-                role: TimelineRole::Marquee,
-            });
-        }
-        // The playhead: a line and a handle in the ruler.
+    }
+
+    /// The playhead: a line and a handle in the ruler.
+    pub(crate) fn push_playhead(&self, items: &mut Vec<TimelineItem>, width: f32, height: f32) {
         let x = crisp(self.timeline_x(self.time()));
         if (0.0..=width).contains(&x) {
             items.push(TimelineItem::Line {
@@ -877,7 +940,6 @@ impl Workspace {
                 role: TimelineRole::Playhead,
             });
         }
-        items
     }
 
     /// Whether a layer has a key at the playhead on `prop` (track list
@@ -895,7 +957,7 @@ impl Workspace {
 }
 
 /// Pixel-crisp coordinate for a 1 px line.
-fn crisp(v: f32) -> f32 {
+pub(super) fn crisp(v: f32) -> f32 {
     v.round() + 0.5
 }
 

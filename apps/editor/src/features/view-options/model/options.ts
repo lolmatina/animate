@@ -14,6 +14,8 @@ export interface ViewOptions {
   rulers: boolean;
   /** The active artboard drawn with Canvas2D, the runtime's default backend. */
   preview: boolean;
+  /** The Curves panel above the timeline (Animate mode). */
+  curves: boolean;
 }
 
 const KEY = "animate.viewOptions";
@@ -22,6 +24,7 @@ const DEFAULTS: ViewOptions = {
   snapObjects: true,
   rulers: true,
   preview: false,
+  curves: false,
 };
 
 function load(): ViewOptions {

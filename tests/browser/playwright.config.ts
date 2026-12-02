@@ -35,7 +35,7 @@ export default defineConfig({
     { name: "snapshots", testMatch: /snapshots\.spec\.ts/ },
     // The editor app's fixtures build (smoke test, projects, drawing tools).
     // WebGL2 only.
-    { name: "editor", testMatch: /(editor|projects|tools|animate)\.spec\.ts/ },
+    { name: "editor", testMatch: /(editor|projects|tools|animate|curves)\.spec\.ts/ },
     {
       name: "stress",
       testMatch: /stress\.spec\.ts/,

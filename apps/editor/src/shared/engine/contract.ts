@@ -107,10 +107,56 @@ export interface TimelineRow {
   selected: boolean;
   /** Track rows: a key at the playhead. */
   keyHere: boolean;
+  /** Track rows: picked for the curve editor. */
+  trackSelected: boolean;
+  /** Track rows: shown in the curve editor. */
+  graph: boolean;
 }
 
 /** An ease in the file's form: `"linear"`, `"hold"` or cubic-bezier points. */
 export type Ease = "linear" | "hold" | [number, number, number, number];
+
+/** A named ease (crates/editor/src/easing.rs). */
+export interface EasePreset {
+  name: string;
+  label: string;
+  group: "basic" | "css" | "back" | "more";
+  /** The family within "More" ("Sine", "Quad"...). */
+  family: string | null;
+  ease: Ease;
+}
+
+/** The selected keys' ease, for the interpolation panel. */
+export interface KeyEase {
+  /** Selected keys. */
+  keys: number;
+  /** Selected keys that start a segment (not the last of their track). */
+  segments: number;
+  /** The segments' common ease; null when none or mixed. */
+  ease: Ease | null;
+  mixed: boolean;
+  /** The preset equal to the common ease. */
+  preset: string | null;
+}
+
+/** A curve the curve editor shows. */
+export interface CurveTrack {
+  node: Key;
+  prop: string;
+  /** The property's label ("X"). */
+  label: string;
+  /** The layer's name, type and ID. */
+  name: string | null;
+  type: NodeType;
+  id: string;
+  role: "curve" | "curve-x" | "curve-y";
+}
+
+export interface CurveTracks {
+  tracks: CurveTrack[];
+  /** Color tracks among the chosen ones (they have no curve). */
+  colors: number;
+}
 
 export type AnimationPatch = Partial<{
   name: string;
