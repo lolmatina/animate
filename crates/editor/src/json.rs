@@ -14,7 +14,9 @@ use crate::{
     ChangeSet, EditError, Selection, Tx, Workspace,
     editor::invalid,
     io::{self, ARTBOARD_GAP},
+    keying::{SAME_TIME, animatable_props},
     model::*,
+    workspace::animate::new_animation_data,
 };
 
 type Result<T, E = EditError> = std::result::Result<T, E>;
@@ -116,6 +118,51 @@ pub enum Command {
         x: f32,
         y: f32,
     },
+    /// Adds an animation ("Animation N", 1 s, 60 fps, loop, unless the
+    /// patch says otherwise). In Animate mode it becomes the shown one.
+    AddAnimation {
+        artboard: String,
+        #[serde(default)]
+        patch: AnimationPatch,
+    },
+    SetAnimation {
+        animation: String,
+        patch: AnimationPatch,
+    },
+    DeleteAnimation {
+        animation: String,
+    },
+    /// Adds a key with the shown value at the playhead, or removes the key
+    /// there (Animate mode).
+    ToggleKey {
+        node: String,
+        prop: String,
+    },
+    DeleteKeys {
+        keys: Vec<String>,
+    },
+    /// Sets the ease of the segments starting at the keys: `"linear"`,
+    /// `"hold"` or `[x1, y1, x2, y2]`.
+    SetEase {
+        keys: Vec<String>,
+        ease: f::Ease,
+    },
+    /// Replaces the key selection (the node selection stays). Not an undo
+    /// step alone.
+    SelectKeys {
+        keys: Vec<String>,
+    },
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AnimationPatch {
+    pub name: Option<String>,
+    /// Seconds.
+    pub duration: Option<f32>,
+    pub fps: Option<f32>,
+    #[serde(rename = "loop")]
+    pub loop_mode: Option<LoopMode>,
 }
 
 impl Command {
@@ -136,8 +183,54 @@ impl Command {
             Self::ConvertToPath { .. } => "Convert to path",
             Self::SetVertexMode { .. } => "Change point",
             Self::SetVertex { .. } => "Move point",
+            Self::AddAnimation { .. } => "New animation",
+            Self::SetAnimation { .. } => "Edit animation",
+            Self::DeleteAnimation { .. } => "Delete animation",
+            Self::ToggleKey { .. } => "Toggle key",
+            Self::DeleteKeys { .. } => "Delete keys",
+            Self::SetEase { .. } => "Change interpolation",
+            Self::SelectKeys { .. } => "Select keys",
         }
     }
+}
+
+/// An animation key from the host, if well-formed.
+pub fn parse_animation_key(s: &str) -> Option<AnimationKey> {
+    parse_key(s).ok()
+}
+
+/// A key ID as the host sees it.
+pub fn key_id_string(id: KeyId) -> String {
+    id.0.to_string()
+}
+
+fn parse_key_id(s: &str) -> Result<KeyId> {
+    s.parse()
+        .map(KeyId)
+        .or_else(|_| invalid(format!("invalid key id {s:?}")))
+}
+
+fn parse_key_ids(keys: &[String]) -> Result<Vec<KeyId>> {
+    keys.iter().map(|k| parse_key_id(k)).collect()
+}
+
+pub(crate) fn ease_from_format(ease: &f::Ease) -> Ease {
+    match ease {
+        f::Ease::Named(f::EaseName::Linear) => Ease::Linear,
+        f::Ease::Named(f::EaseName::Hold) => Ease::Hold,
+        f::Ease::Cubic(p) => Ease::Cubic(*p),
+    }
+}
+
+fn patched_animation(data: &AnimationData, patch: &AnimationPatch) -> AnimationData {
+    let mut out = data.clone();
+    if let Some(name) = &patch.name {
+        out.name.clone_from(name);
+    }
+    out.duration = patch.duration.unwrap_or(out.duration);
+    out.fps = patch.fps.or(out.fps);
+    out.loop_mode = patch.loop_mode.unwrap_or(out.loop_mode);
+    out
 }
 
 /// Node fields to change; missing fields stay. Paints are in the file's
@@ -280,10 +373,9 @@ pub fn run(tx: &mut Tx, command: &Command) -> Result<()> {
     match command {
         Command::SetNode { node, patch } => {
             let key: NodeKey = parse_key(node)?;
-            let Some(current) = tx.doc().node(key).filter(|_| tx.doc().is_live_node(key)) else {
-                return invalid("no such node");
-            };
-            let data = patched_node(&current.data, patch)?;
+            // In Animate mode the patch applies to the values at the playhead.
+            let current = tx.shown(key)?;
+            let data = patched_node(&current, patch)?;
             tx.set_node(key, data)
         }
         Command::DeleteNodes { nodes } => {
@@ -377,6 +469,47 @@ pub fn run(tx: &mut Tx, command: &Command) -> Result<()> {
             }
             tx.set_vertex_position(parse_key(node)?, VertexRef::new(*contour, *index), [*x, *y])
         }
+        Command::AddAnimation { artboard, patch } => {
+            let artboard: ArtboardKey = parse_key(artboard)?;
+            tx.live_artboard(artboard)?;
+            let defaults = new_animation_data(tx.doc(), artboard);
+            tx.add_animation(artboard, patched_animation(&defaults, patch))
+                .map(drop)
+        }
+        Command::SetAnimation { animation, patch } => {
+            let key: AnimationKey = parse_key(animation)?;
+            let Some(current) = tx
+                .doc()
+                .animation(key)
+                .filter(|_| tx.doc().is_live_animation(key))
+            else {
+                return invalid("no such animation");
+            };
+            let data = patched_animation(&current.data, patch);
+            tx.set_animation(key, data)
+        }
+        Command::DeleteAnimation { animation } => tx.delete_animation(parse_key(animation)?),
+        Command::ToggleKey { node, prop } => {
+            let Some(prop) = PropPath::parse(prop) else {
+                return invalid(format!("cannot animate '{prop}'"));
+            };
+            let added = tx.toggle_key(parse_key(node)?, prop)?;
+            tx.selection.keys = added.into_iter().collect();
+            Ok(())
+        }
+        Command::DeleteKeys { keys } => {
+            let ids = parse_key_ids(keys)?;
+            tx.delete_keys(&ids)?;
+            tx.selection.keys.retain(|k| !ids.contains(k));
+            Ok(())
+        }
+        Command::SetEase { keys, ease } => {
+            tx.set_ease(&parse_key_ids(keys)?, ease_from_format(ease))
+        }
+        Command::SelectKeys { keys } => {
+            tx.selection.keys = parse_key_ids(keys)?;
+            Ok(())
+        }
     }
 }
 
@@ -447,6 +580,60 @@ struct NodeInfo {
     clip_group: bool,
     /// Paths only.
     fill_rule: Option<FillRule>,
+    /// Animate mode: per animated property path, `"key"` (a key at the
+    /// playhead) or `"track"` (animated, no key here).
+    key_state: std::collections::BTreeMap<String, &'static str>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AnimationInfo {
+    key: String,
+    id: String,
+    name: String,
+    duration: f32,
+    fps: Option<f32>,
+    #[serde(rename = "loop")]
+    loop_mode: LoopMode,
+}
+
+/// A row of the timeline's track list.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TimelineRowInfo {
+    node: String,
+    /// The track's property path; `null` on a layer row.
+    prop: Option<String>,
+    /// The property's label ("Fill 1 color"); the layer's name otherwise.
+    label: Option<String>,
+    /// Layer rows: its type and ID, for the host's label.
+    #[serde(rename = "type")]
+    kind: &'static str,
+    id: String,
+    /// Layer rows: its track rows are shown.
+    expanded: bool,
+    /// The layer is selected.
+    selected: bool,
+    /// Track rows: a key at the playhead.
+    key_here: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AnimateInfo {
+    /// Animate mode is on.
+    on: bool,
+    /// The active artboard (the timeline's).
+    artboard: Option<String>,
+    /// The shown animation.
+    animation: Option<String>,
+    /// Seconds.
+    time: f32,
+    fps: f32,
+    duration: f32,
+    #[serde(rename = "loop")]
+    loop_mode: Option<LoopMode>,
+    playing: bool,
 }
 
 #[derive(Serialize)]
@@ -529,6 +716,12 @@ struct ChangesInfo {
     document: bool,
     /// Camera or tool.
     view: bool,
+    /// The playhead was set, or playback started or stopped.
+    time: bool,
+    /// Design/Animate mode or the shown animation.
+    mode: bool,
+    /// The timeline's rows or view.
+    timeline: bool,
     /// A refused edit's message, once.
     status: Option<String>,
 }
@@ -562,7 +755,24 @@ impl Workspace {
             return Ok(());
         };
         let label = label.unwrap_or(first.label()).to_owned();
-        self.apply(&label, |tx| commands.iter().try_for_each(|c| run(tx, c)))
+        self.apply(&label, |tx| commands.iter().try_for_each(|c| run(tx, c)))?;
+        // A new animation becomes the shown one in Animate mode.
+        let added = commands.iter().rev().find_map(|c| match c {
+            Command::AddAnimation { artboard, .. } => parse_key::<ArtboardKey>(artboard).ok(),
+            _ => None,
+        });
+        if let Some(artboard) = added.filter(|_| self.is_animate()) {
+            self.collect();
+            let newest = self
+                .editor
+                .doc()
+                .artboard(artboard)
+                .and_then(|a| a.animations.last().copied());
+            if let Some(a) = newest {
+                self.choose_animation(a);
+            }
+        }
+        Ok(())
     }
 
     /// Replaces the panel gesture's edit with a JSON command array.
@@ -644,7 +854,19 @@ impl Workspace {
             return "null".into();
         }
         let node = doc.node(key).expect("live");
-        let d = &node.data;
+        // In Animate mode: the values at the playhead.
+        let shown = self.editor.shown_data(key);
+        let d = &shown;
+        let mut key_state = std::collections::BTreeMap::new();
+        if let Some(animation) = self.animation() {
+            let time = self.time();
+            for prop in animatable_props(d) {
+                if let Some(keys) = doc.track_keys(animation, key, prop) {
+                    let here = keys.iter().any(|k| (k.t - time).abs() < SAME_TIME);
+                    key_state.insert(prop.to_string(), if here { "key" } else { "track" });
+                }
+            }
+        }
         let (w, h, r) = match d.geometry {
             Geometry::Rect { w, h, r } => (Some(w), Some(h), Some(r)),
             Geometry::Ellipse { w, h } => (Some(w), Some(h), None),
@@ -695,6 +917,7 @@ impl Workspace {
                 Geometry::Path { fill_rule, .. } => Some(*fill_rule),
                 _ => None,
             },
+            key_state,
         };
         to_json(&info)
     }
@@ -803,6 +1026,9 @@ impl Workspace {
             selection,
             history,
             document,
+            time,
+            mode,
+            timeline,
             ..
         } = changes;
         // For the host, expansion is a change of the layer tree.
@@ -817,7 +1043,100 @@ impl Workspace {
             history,
             document,
             view,
+            time,
+            mode,
+            timeline,
             status,
         })
+    }
+
+    /// An artboard's animations, in file order. `[]` for an unknown artboard.
+    pub fn animations_json(&self, artboard: &str) -> String {
+        let doc = self.editor.doc();
+        let list: Vec<AnimationInfo> = parse_key::<ArtboardKey>(artboard)
+            .ok()
+            .and_then(|k| doc.artboard(k).filter(|a| a.attached))
+            .map(|a| {
+                a.animations
+                    .iter()
+                    .map(|&k| {
+                        let d = &doc.animations[k].data;
+                        AnimationInfo {
+                            key: key_string(k),
+                            id: d.id.clone(),
+                            name: d.name.clone(),
+                            duration: d.duration,
+                            fps: d.fps,
+                            loop_mode: d.loop_mode,
+                        }
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        to_json(&list)
+    }
+
+    /// Mode, shown animation, playhead and playback.
+    pub fn animate_json(&self) -> String {
+        let doc = self.editor.doc();
+        let animation = self.animation();
+        to_json(&AnimateInfo {
+            on: self.is_animate(),
+            artboard: doc.meta.active_artboard.map(key_string),
+            animation: animation.map(key_string),
+            time: self.time(),
+            fps: self.fps(),
+            duration: self.duration(),
+            loop_mode: animation
+                .and_then(|a| doc.animation(a))
+                .map(|a| a.data.loop_mode),
+            playing: self.is_playing(),
+        })
+    }
+
+    /// The timeline's track list, in the order the lanes draw it.
+    pub fn timeline_rows_json(&self) -> String {
+        let doc = self.editor.doc();
+        let selected = &self.editor.selection().nodes;
+        let rows: Vec<TimelineRowInfo> = self
+            .timeline_rows()
+            .into_iter()
+            .map(|row| {
+                let data = &doc.nodes[row.node].data;
+                TimelineRowInfo {
+                    node: key_string(row.node),
+                    prop: row.prop.map(|p| p.to_string()),
+                    label: match row.prop {
+                        Some(p) => Some(p.label()),
+                        None => data.name.clone(),
+                    },
+                    kind: kind(&data.geometry),
+                    id: data.id.clone(),
+                    expanded: self.is_timeline_expanded(row.node),
+                    selected: selected.contains(&row.node),
+                    key_here: row.prop.is_some_and(|p| self.key_here(row.node, p)),
+                }
+            })
+            .collect();
+        to_json(&rows)
+    }
+
+    /// Shows or hides a layer's track rows. Unknown keys are ignored.
+    pub fn set_timeline_expanded_json(&mut self, node: &str, expanded: bool) {
+        if let Ok(key) = parse_key::<NodeKey>(node) {
+            self.set_timeline_expanded(key, expanded);
+        }
+    }
+
+    /// The selected keys' IDs.
+    pub fn selected_keys_json(&self) -> String {
+        let keys: Vec<String> = self
+            .editor
+            .selection()
+            .keys
+            .iter()
+            .map(|&k| key_id_string(k))
+            .collect();
+        to_json(&keys)
     }
 }

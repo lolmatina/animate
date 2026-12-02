@@ -14,6 +14,7 @@ crate-type = ["cdylib", "rlib"]
 animate-core.workspace = true
 animate-editor.workspace = true
 animate-render.workspace = true
+animate-render-canvas2d.workspace = true
 glow.workspace = true
 wasm-bindgen.workspace = true
 web-sys = { workspace = true, features = [

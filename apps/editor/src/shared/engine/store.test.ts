@@ -13,6 +13,9 @@ const empty: ChangeSet = {
   history: false,
   document: false,
   view: false,
+  time: false,
+  mode: false,
+  timeline: false,
   status: null,
 };
 
@@ -26,7 +29,7 @@ describe("ChangeStore", () => {
       view: true,
     });
     expect([...topics].sort()).toEqual(
-      ["labels", "layers:1", "node:7", "node:8", "project", "selection", "view"].sort(),
+      ["labels", "layers:1", "node:7", "node:8", "project", "selection", "timeline", "view"].sort(),
     );
     expect(ChangeStore.topics(empty).size).toBe(0);
     expect(ChangeStore.topics({ ...empty, artboardList: true })).toEqual(
@@ -36,6 +39,24 @@ describe("ChangeStore", () => {
     expect(ChangeStore.topics({ ...empty, nodes: ["1"], document: true })).toEqual(
       new Set(["node:1", "document", "project"]),
     );
+  });
+
+  it("maps playhead, mode and key changes to the animate topics", () => {
+    // Scrubbing changes what nodes show in Animate mode, not the project.
+    expect(ChangeStore.topics({ ...empty, time: true })).toEqual(
+      new Set(["animate", "animated", "timeline"]),
+    );
+    // The shown animation is saved (activeAnimation).
+    expect(ChangeStore.topics({ ...empty, mode: true })).toEqual(
+      new Set(["animate", "animated", "timeline", "project"]),
+    );
+    // A key edit is a document change.
+    expect(
+      ChangeStore.topics({ ...empty, animations: ["3"], document: true, history: true }),
+    ).toEqual(
+      new Set(["animations", "animate", "animated", "timeline", "document", "history", "project"]),
+    );
+    expect(ChangeStore.topics({ ...empty, timeline: true })).toEqual(new Set(["timeline"]));
   });
 
   it("notifies only subscribers of touched topics and bumps their versions", () => {

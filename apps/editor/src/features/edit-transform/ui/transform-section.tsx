@@ -1,19 +1,49 @@
+import { keyStateOf, useAnimate, useToggleKey } from "@/entities/animation";
 import { bindField, useNodeEditor } from "@/entities/node";
 import type { NodeInfo, NodePatch } from "@/shared/engine";
-import { NumberField, PanelSection } from "@/shared/ui";
+import { KeyToggle, NumberField, PanelSection } from "@/shared/ui";
+
+const NOT_ANIMATABLE = "Not animatable: switch to Design mode to change it";
 
 /** Position, size, rotation, scale and opacity of a node. */
 export function TransformSection({ node }: { node: NodeInfo }) {
   const editor = useNodeEditor(node.key);
+  const animate = useAnimate();
+  const toggleKey = useToggleKey(node.key);
   const field = <T,>(label: string, patch: (v: T) => NodePatch) =>
     bindField<T>(editor, label, patch);
+  // In Animate mode, animatable fields get a key toggle; the others are
+  // disabled.
+  const keyed = (prop: string, label: string) =>
+    animate.on && animate.animation !== null
+      ? {
+          adornment: (
+            <KeyToggle
+              state={keyStateOf(node, prop)}
+              label={label}
+              onToggle={() => toggleKey(prop)}
+            />
+          ),
+        }
+      : {};
+  const fixed = animate.on ? { disabled: true, disabledReason: NOT_ANIMATABLE } : {};
 
   return (
     <>
       <PanelSection title="Transform">
         <div className="grid grid-cols-2 gap-1.5">
-          <NumberField label="X" value={node.x} {...field("X", (x: number) => ({ x }))} />
-          <NumberField label="Y" value={node.y} {...field("Y", (y: number) => ({ y }))} />
+          <NumberField
+            label="X"
+            value={node.x}
+            {...field("X", (x: number) => ({ x }))}
+            {...keyed("x", "X")}
+          />
+          <NumberField
+            label="Y"
+            value={node.y}
+            {...field("Y", (y: number) => ({ y }))}
+            {...keyed("y", "Y")}
+          />
           {node.w !== null && node.h !== null && (
             <>
               <NumberField
@@ -22,6 +52,7 @@ export function TransformSection({ node }: { node: NodeInfo }) {
                 value={node.w}
                 min={0}
                 {...field("width", (w: number) => ({ w }))}
+                {...fixed}
               />
               <NumberField
                 label="H"
@@ -29,6 +60,7 @@ export function TransformSection({ node }: { node: NodeInfo }) {
                 value={node.h}
                 min={0}
                 {...field("height", (h: number) => ({ h }))}
+                {...fixed}
               />
             </>
           )}
@@ -38,6 +70,7 @@ export function TransformSection({ node }: { node: NodeInfo }) {
             value={node.rotation}
             precision={1}
             {...field("rotation", (rotation: number) => ({ rotation }))}
+            {...keyed("rotation", "rotation")}
           />
           {node.r !== null && (
             <NumberField
@@ -46,6 +79,7 @@ export function TransformSection({ node }: { node: NodeInfo }) {
               value={node.r}
               min={0}
               {...field("corner radius", (r: number) => ({ r }))}
+              {...fixed}
             />
           )}
           <NumberField
@@ -57,6 +91,7 @@ export function TransformSection({ node }: { node: NodeInfo }) {
             precision={1}
             suffix="%"
             {...field("scale X", (scaleX: number) => ({ scaleX }))}
+            {...keyed("scaleX", "scale X")}
           />
           <NumberField
             label="SY"
@@ -67,6 +102,7 @@ export function TransformSection({ node }: { node: NodeInfo }) {
             precision={1}
             suffix="%"
             {...field("scale Y", (scaleY: number) => ({ scaleY }))}
+            {...keyed("scaleY", "scale Y")}
           />
         </div>
       </PanelSection>
@@ -82,6 +118,7 @@ export function TransformSection({ node }: { node: NodeInfo }) {
           precision={0}
           suffix="%"
           {...field("opacity", (opacity: number) => ({ opacity }))}
+          {...keyed("opacity", "opacity")}
         />
       </PanelSection>
     </>

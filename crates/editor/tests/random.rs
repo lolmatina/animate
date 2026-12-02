@@ -15,6 +15,9 @@ use proptest::prelude::*;
 /// from) and a number in `0..1`.
 type Step = (u8, u32, u32, f32);
 
+/// Kinds of steps.
+const KINDS: u8 = 17;
+
 fn live_nodes(editor: &Editor) -> Vec<NodeKey> {
     let doc = editor.doc();
     doc.artboards().flat_map(|(k, _)| doc.preorder(k)).collect()
@@ -138,7 +141,7 @@ fn step(editor: &mut Editor, (kind, a, b, x): Step) -> Option<bool> {
         .flat_map(|&k| editor.doc().artboard(k).unwrap().animations.clone())
         .collect();
     let before = editor.save();
-    let result = match kind % 14 {
+    let result = match kind % KINDS {
         0 => {
             let artboard = pick(&artboards, a)?;
             let groups: Vec<NodeKey> = editor
@@ -311,6 +314,59 @@ fn step(editor: &mut Editor, (kind, a, b, x): Step) -> Option<bool> {
                 }
             }
         }
+        14 => {
+            // Animate mode: an edit keys the animation at the playhead, as
+            // one transaction or as a gesture; a structure edit is refused.
+            let animation = pick(&animations, a)?;
+            let artboard = editor.doc().animation(animation).unwrap().artboard;
+            let own = editor.doc().preorder(artboard);
+            let node = pick(&own, b)?;
+            let time = (x * 60.0).round() / 60.0;
+            editor.show_animation(artboard, Some(animation), time);
+            editor.set_mode(EditMode::Animate {
+                animation: Some(animation),
+                time,
+            });
+            let refused = editor.apply("Delete", |tx| tx.delete_nodes(&[node]));
+            assert!(refused.is_err(), "structure edits are refused");
+            let start = editor.shown_data(node);
+            let result = if b % 3 == 0 {
+                editor.begin("Drag");
+                for i in 0..(a % 4) {
+                    let data = tweak(start.clone(), b + i, x * (i + 1) as f32 / 4.0);
+                    let _ = editor.update(|tx| tx.set_node(node, data));
+                    assert_projections_fresh(editor);
+                }
+                editor.commit();
+                Ok(())
+            } else {
+                // Values only (geometry is not animatable).
+                let data = tweak(start, b % 5, x);
+                editor.apply("Key", |tx| tx.set_node(node, data))
+            };
+            editor.set_mode(EditMode::Design);
+            result
+        }
+        15 => {
+            // Key edits as the timeline makes them: eases, moves in time.
+            let keys: Vec<KeyId> = animations
+                .iter()
+                .flat_map(|&an| editor.doc().animation(an).unwrap().tracks.clone())
+                .flat_map(|t| t.keys.into_iter().map(|k| k.id))
+                .collect();
+            let key = pick(&keys, a)?;
+            let ease = match b % 4 {
+                0 => Ease::Hold,
+                1 => Ease::Linear,
+                2 => Ease::Cubic([0.42, 0.0, 0.58, 1.0]),
+                _ => Ease::Cubic([x, 1.5, 0.2, -0.5]),
+            };
+            if b % 2 == 0 {
+                editor.apply("Ease", |tx| tx.set_ease(&[key], ease))
+            } else {
+                editor.apply("Move keys", |tx| tx.move_keys(&[key], x - 0.5, None))
+            }
+        }
         _ => {
             let artboard = pick(&artboards, a)?;
             let own = editor.doc().artboard(artboard).unwrap().animations.clone();
@@ -338,9 +394,9 @@ fn steps_mostly_succeed() {
         seed ^= seed << 17;
         seed
     };
-    let mut tally = [(0u32, 0u32); 14];
-    for _ in 0..3000 {
-        let kind = (next() % 14) as u8;
+    let mut tally = [(0u32, 0u32); KINDS as usize];
+    for _ in 0..4000 {
+        let kind = (next() % u64::from(KINDS)) as u8;
         let s = (
             kind,
             next() as u32,
@@ -375,7 +431,7 @@ proptest! {
 
     #[test]
     fn undo_and_redo_everything(
-        steps in prop::collection::vec((0u8..14, any::<u32>(), any::<u32>(), 0f32..1.0), 1..60)
+        steps in prop::collection::vec((0u8..KINDS, any::<u32>(), any::<u32>(), 0f32..1.0), 1..60)
     ) {
         let mut editor = Editor::open(TWO_SHAPES).unwrap();
         let opened = editor.save();

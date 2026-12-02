@@ -123,6 +123,47 @@ fn main() {
         editor.undo();
         editor.redo();
     });
+
+    // Animate mode: dragging keys the rotation track of an animated shape
+    // (its tracks stay the same, so the projection is patched).
+    let animated = nodes[1];
+    editor.set_mode(EditMode::Animate {
+        animation: Some(animation),
+        time: 0.5,
+    });
+    let start = editor.shown_data(animated);
+    let revision = editor.projection(artboard).unwrap().revision();
+    editor.begin("Rotate");
+    time("animate drag update (keys)", 200, || {
+        n += 1.0;
+        let mut data = start.clone();
+        data.transform.rotation = n;
+        editor.update(|tx| tx.set_node(animated, data)).unwrap();
+    });
+    editor.commit();
+    assert_eq!(
+        editor.projection(artboard).unwrap().revision(),
+        revision,
+        "keying an animated property patches"
+    );
+    editor.begin("Move keys");
+    let ids: Vec<KeyId> = editor
+        .doc()
+        .animation(animation)
+        .unwrap()
+        .tracks
+        .iter()
+        .flat_map(|t| t.keys.iter().map(|k| k.id))
+        .collect();
+    time("drag 600 keys (update)", 100, || {
+        n += 1.0;
+        let delta = (n % 10.0) / 60.0;
+        editor
+            .update(|tx| tx.move_keys(&ids, delta, Some(60.0)))
+            .unwrap();
+    });
+    editor.commit();
+    editor.set_mode(EditMode::Design);
     time("save", 20, || editor.save());
     time("export (with load check)", 20, || editor.export().unwrap());
 }

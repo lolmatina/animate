@@ -30,6 +30,7 @@ dependencies = [
  "animate-core",
  "animate-editor",
  "animate-render",
+ "animate-render-canvas2d",
  "glow",
  "wasm-bindgen",
  "web-sys",

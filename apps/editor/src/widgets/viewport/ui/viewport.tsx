@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 
 import { useArtboardLabels } from "@/entities/artboard";
 import { SelectionContextMenu } from "@/features/edit-structure";
+import { PreviewPanel } from "@/features/view-options";
 import { mountCanvas, useEngine } from "@/shared/engine";
 import { cn } from "@/shared/lib";
 
@@ -38,6 +39,7 @@ export function Viewport() {
           {l.name}
         </button>
       ))}
+      <PreviewPanel />
     </div>
   );
 }

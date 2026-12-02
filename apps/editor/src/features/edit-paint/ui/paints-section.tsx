@@ -1,10 +1,12 @@
 import { Minus, Plus } from "lucide-react";
 
+import { keyStateOf, useAnimate, useToggleKey } from "@/entities/animation";
 import { bindField, useNodeEditor, type NodeEditor } from "@/entities/node";
 import type { NodeInfo, Paint, StrokeCap, StrokeJoin } from "@/shared/engine";
 import {
   Button,
   ColorField,
+  KeyToggle,
   NumberField,
   PanelSection,
   Select,
@@ -32,19 +34,23 @@ const TYPES: { value: PaintType; label: string }[] = [
 const CAPS: StrokeCap[] = ["butt", "round", "square"];
 const JOINS: StrokeJoin[] = ["miter", "round", "bevel"];
 
+const NOT_ANIMATABLE = "Not animatable: switch to Design mode to change it";
+
 function Choice<T extends string>({
   value,
   options,
   label,
+  disabled,
   onChange,
 }: {
   value: T;
   options: { value: T; label: string }[];
   label: string;
+  disabled?: boolean;
   onChange: (v: T) => void;
 }) {
   return (
-    <Select value={value} onValueChange={(v) => onChange(v as T)}>
+    <Select value={value} disabled={disabled} onValueChange={(v) => onChange(v as T)}>
       <SelectTrigger size="sm" aria-label={label} className="h-7 w-full text-xs">
         <SelectValue />
       </SelectTrigger>
@@ -95,6 +101,16 @@ function PaintEditor({
 }) {
   const p = node[list][index]!;
   const edit = usePaintEdits(editor, node, list, index);
+  const animate = useAnimate();
+  const toggleKey = useToggleKey(node.key);
+  // Animate mode: colors and widths are keyed; the paint's layout and
+  // geometry are not animatable.
+  const on = animate.on;
+  const fixed = on ? { disabled: true, disabledReason: NOT_ANIMATABLE } : {};
+  const keyToggle = (prop: string, label: string) =>
+    on && animate.animation !== null ? (
+      <KeyToggle state={keyStateOf(node, prop)} label={label} onToggle={() => toggleKey(prop)} />
+    ) : null;
   const remove = () =>
     editor.commit(
       { [list]: node[list].filter((_, j) => j !== index) },
@@ -113,6 +129,7 @@ function PaintEditor({
           label="Paint type"
           value={p.type}
           options={TYPES}
+          disabled={on}
           onChange={(t) => edit.commit(withType(p, t, node), "Change paint type")}
         />
         <Button
@@ -120,6 +137,7 @@ function PaintEditor({
           size="icon"
           className="size-7 shrink-0"
           aria-label="Remove paint"
+          disabled={on}
           onClick={remove}
         >
           <Minus />
@@ -127,7 +145,14 @@ function PaintEditor({
       </div>
 
       {p.type === "solid" && (
-        <ColorField value={p.color ?? "#000000"} {...edit.color("color", (color) => ({ ...p, color }))} />
+        <div className="flex items-center gap-1">
+          <ColorField
+            className="flex-1"
+            value={p.color ?? "#000000"}
+            {...edit.color("color", (color) => ({ ...p, color }))}
+          />
+          {keyToggle(`${list}.${index}.color`, "color")}
+        </div>
       )}
 
       {p.type === "linear" && (
@@ -140,6 +165,7 @@ function PaintEditor({
                 title={`${key} ${axis === 0 ? "x" : "y"}`}
                 value={p[key]?.[axis] ?? 0}
                 {...edit.field(key, point(key, axis))}
+                {...fixed}
               />
             )),
           )}
@@ -148,14 +174,15 @@ function PaintEditor({
 
       {p.type === "radial" && (
         <div className="grid grid-cols-3 gap-1.5">
-          <NumberField label="Cx" title="Center x" value={p.center?.[0] ?? 0} {...edit.field("center", point("center", 0))} />
-          <NumberField label="Cy" title="Center y" value={p.center?.[1] ?? 0} {...edit.field("center", point("center", 1))} />
+          <NumberField label="Cx" title="Center x" value={p.center?.[0] ?? 0} {...edit.field("center", point("center", 0))} {...fixed} />
+          <NumberField label="Cy" title="Center y" value={p.center?.[1] ?? 0} {...edit.field("center", point("center", 1))} {...fixed} />
           <NumberField
             label="R"
             title="Radius"
             value={p.radius ?? 0}
             min={0}
             {...edit.field("radius", (radius) => ({ ...p, radius }))}
+            {...fixed}
           />
         </div>
       )}
@@ -189,7 +216,7 @@ function PaintEditor({
                 size="icon"
                 className="size-7 shrink-0"
                 aria-label="Remove stop"
-                disabled={(p.stops?.length ?? 0) <= 1}
+                disabled={on || (p.stops?.length ?? 0) <= 1}
                 onClick={() =>
                   edit.commit(
                     { ...p, stops: (p.stops ?? []).filter((_, j) => j !== s) },
@@ -205,6 +232,7 @@ function PaintEditor({
             variant="ghost"
             size="sm"
             className="h-6 self-start text-xs"
+            disabled={on}
             onClick={() => edit.commit(withStopAdded(p), "Add stop")}
           >
             <Plus /> Stop
@@ -221,17 +249,20 @@ function PaintEditor({
             min={0}
             step={0.5}
             {...edit.field("width", (width) => ({ ...p, width }))}
+            adornment={keyToggle(`strokes.${index}.width`, "stroke width")}
           />
           <Choice
             label="Cap"
             value={p.cap ?? "butt"}
             options={CAPS.map(capitalized)}
+            disabled={on}
             onChange={(cap) => edit.commit({ ...p, cap }, "Change stroke cap")}
           />
           <Choice
             label="Join"
             value={p.join ?? "miter"}
             options={JOINS.map(capitalized)}
+            disabled={on}
             onChange={(join) => edit.commit({ ...p, join }, "Change stroke join")}
           />
         </div>
@@ -243,6 +274,7 @@ function PaintEditor({
 /** A node's fills or strokes. */
 export function PaintsSection({ node, list }: { node: NodeInfo; list: PaintList }) {
   const editor = useNodeEditor(node.key);
+  const animate = useAnimate();
   const title = list === "fills" ? "Fill" : "Stroke";
   return (
     <PanelSection
@@ -252,6 +284,7 @@ export function PaintsSection({ node, list }: { node: NodeInfo; list: PaintList 
           variant="ghost"
           size="icon"
           className="size-6"
+          disabled={animate.on}
           aria-label={`Add ${title.toLowerCase()}`}
           onClick={() =>
             editor.commit({ [list]: [...node[list], newPaint(list)] }, `Add ${title.toLowerCase()}`)

@@ -1,4 +1,11 @@
-import { createContext, useContext, useMemo, useSyncExternalStore, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useMemo,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 
 import type { EditorApp } from "../../../wasm/editor.js";
 import type { Engine } from "./engine";
@@ -25,13 +32,40 @@ export function useTopic(topic: Topic): string {
   );
 }
 
+/** A version string that changes with any of `topics`. */
+export function useTopics(topics: readonly Topic[]): string {
+  const { store } = useEngine();
+  const joined = topics.join("\n");
+  const subscribe = useCallback(
+    (listener: () => void) => {
+      const offs = joined.split("\n").map((t) => store.subscribe(t, listener));
+      return () => offs.forEach((off) => off());
+    },
+    [store, joined],
+  );
+  const snapshot = useCallback(
+    () =>
+      joined
+        .split("\n")
+        .map((t) => store.version(t))
+        .join("|"),
+    [store, joined],
+  );
+  return useSyncExternalStore(subscribe, snapshot);
+}
+
 /**
- * A JSON query, re-run when `topic` changes. `key` names the query's
- * arguments (the query function itself may be a new closure every render).
+ * A JSON query, re-run when `topic` (or any of several topics) changes.
+ * `key` names the query's arguments (the query function itself may be a
+ * new closure every render).
  */
-export function useQuery<T>(topic: Topic, key: string, read: (app: EditorApp) => string): T {
+export function useQuery<T>(
+  topic: Topic | readonly Topic[],
+  key: string,
+  read: (app: EditorApp) => string,
+): T {
   const engine = useEngine();
-  const version = useTopic(topic);
+  const version = useTopics(typeof topic === "string" ? [topic] : topic);
   return useMemo(() => JSON.parse(read(engine.app)) as T, [engine, version, key]);
 }
 

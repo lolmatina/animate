@@ -1,11 +1,14 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router";
 
+import { useAnimate } from "@/entities/animation";
 import { useProjectMeta } from "@/entities/project";
 import { useAutosave } from "@/features/autosave";
+import { useKeyShortcuts } from "@/features/edit-keys";
 import { useStructureShortcuts } from "@/features/edit-structure";
 import { useExportShortcut } from "@/features/export-runtime";
 import { useProjectFileShortcuts } from "@/features/open-save-project";
+import { usePlaybackShortcuts } from "@/features/playback";
 import { useShortcuts } from "@/features/shortcuts";
 import { useApplyViewOptions } from "@/features/view-options";
 import { EngineProvider, loadEngine, type Engine } from "@/shared/engine";
@@ -14,6 +17,7 @@ import { Button, SidePanel } from "@/shared/ui";
 import { Inspector } from "@/widgets/inspector";
 import { LayersPanel } from "@/widgets/layers-panel";
 import { StatusBar } from "@/widgets/status-bar";
+import { Timeline } from "@/widgets/timeline";
 import { Toolbar } from "@/widgets/toolbar";
 import { Viewport } from "@/widgets/viewport";
 
@@ -44,9 +48,12 @@ function Workspace({ id }: { id: string }) {
   useAutosave(id);
   useShortcuts();
   useStructureShortcuts();
+  usePlaybackShortcuts();
+  useKeyShortcuts();
   useApplyViewOptions();
   useProjectFileShortcuts(id, name);
   useExportShortcut(name);
+  const animate = useAnimate();
   useEffect(() => {
     document.title = `${name} · AniMate`;
   }, [name]);
@@ -77,6 +84,18 @@ function Workspace({ id }: { id: string }) {
           <Inspector />
         </SidePanel>
       </main>
+      {animate.on && (
+        <SidePanel
+          side="bottom"
+          label="Resize timeline"
+          defaultWidth={240}
+          minWidth={120}
+          maxWidth={560}
+          storageKey="animate.timelineHeight"
+        >
+          <Timeline />
+        </SidePanel>
+      )}
       <StatusBar />
     </div>
   );

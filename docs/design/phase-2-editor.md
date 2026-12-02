@@ -1,6 +1,6 @@
 # Phase 2 design: Minimal editor
 
-Status: **approved; milestones 1–5 done** (section 10). Goal of Phase 2 (from the README roadmap): draw and animate in a browser editor, and export files the Phase 1 runtime plays.
+Status: **approved; milestones 1–6 done** (section 10). Goal of Phase 2 (from the README roadmap): draw and animate in a browser editor, and export files the Phase 1 runtime plays.
 
 This doc records the hard-to-change decisions for Phase 2 and the milestones to implement them. Decisions marked **Agreed** were discussed one by one before the doc was written. Decisions marked **Proposed** are details that follow from them and are approved with the doc as a whole. As in Phase 1, when implementation changes a decision (sizes, timings), the change is recorded in the section it affects.
 
@@ -49,7 +49,7 @@ The preview uses the runtime's own evaluation and rendering ("one engine everywh
 | Base value (transform, opacity, paint color, gradient stop, stroke width) | Patched in place in the template and the instance. Small editor-facing setters are added to `animate-core` (Proposed: `Instance::set_base_prop` / `set_base_paint`). LTO removes them from the runtime build; `pnpm size` checks. |
 | Geometry (`w`, `h`, `r`, contours) | That node's `PathData` is rebuilt and replaced in the `Scene` (new `Scene::replace_path`); nothing else is rebuilt. |
 | Structure (insert, delete, reorder, reparent, clip on/off) | Template, instance and `Scene` are rebuilt for that artboard. Paths are reused from a cache keyed by `NodeKey` and a geometry revision, so nothing is re-tessellated. |
-| Keys and tracks | The template's `animations` are rebuilt and the instance is recreated at the playhead time. |
+| Keys and tracks | The template's `animations` are rebuilt and the instance is recreated at the playhead time. **Changed in milestone 6:** keys, eases and animation data are patched in place while every animation keeps its tracks; only adding or removing a track (or an animation) rebuilds ("Milestone 6 — settled details"). |
 
 Hidden nodes are left out of the projection and out of export (section 7.2), so what you see is what you export.
 
@@ -68,7 +68,7 @@ Hidden nodes are left out of the projection and out of export (section 7.2), so 
 
 - **Design mode** edits base values.
 - **Animate mode** is entered by selecting a timeline. Every change to an animatable property creates or updates the key at the playhead (and creates the track if needed). The canvas shows the animation evaluated at the playhead.
-- In Animate mode, changes to non-animatable properties (`w`, `h`, `r`, contours, structure) are blocked with a hint in the status bar to switch to Design mode. (Proposed: structure edits such as delete, group and reorder are blocked too, so a timeline can't silently lose tracks while you animate.)
+- In Animate mode, changes to non-animatable properties (`w`, `h`, `r`, contours, structure) are blocked with a hint in the status bar to switch to Design mode. (Proposed: structure edits such as delete, group and reorder are blocked too, so a timeline can't silently lose tracks while you animate. Adopted in milestone 6.)
 - Mode, current animation and playhead time are editor state, not document state, and are not undoable.
 
 ## 2. Commands, undo/redo and selection — Agreed: ops with inverses
@@ -112,7 +112,7 @@ As implemented in milestone 2 (`crates/editor/tests`): "equal" compares saved pr
   };
   ```
 
-  As implemented in milestone 3 (with keys instead of IDs; see "Milestone 3 — settled details"): `{ artboardList: boolean; artboards, structure, nodes, animations: Key[]; selection, history, document, view: boolean; status: string | null }`. `history` also covers the dirty state; `time` and `mode` come with milestone 6.
+  As implemented in milestone 3 (with keys instead of IDs; see "Milestone 3 — settled details"): `{ artboardList: boolean; artboards, structure, nodes, animations: Key[]; selection, history, document, view: boolean; status: string | null }`. `history` also covers the dirty state; `time`, `mode` and `timeline` came with milestone 6.
 
 - **Panels query only what they show** (`editor.node(id)`, `editor.selectionSummary()`, `editor.tracks(animationId)`...) and subscribe by topic through a small store with `useSyncExternalStore`. Nothing in React re-renders every frame; the playhead time display is updated through a ref, not React state.
 - **Time is driven by JS**, as in the runtime: the editor app owns one `requestAnimationFrame` loop that calls `editor.frame(dt)`. It advances playback, renders the canvas, timeline and curve editor if they are dirty, and stops when idle.
@@ -417,6 +417,46 @@ Implemented as planned in "Milestone 5 plan" (section 10), with Convert to path 
 
 **Tests:** `crates/editor/tests/tools.rs` (20 scripted-pointer tests: shape tools, snapping, the right-click selection, multi-selection resize and rotate, group/ungroup with keys, clips, convert, pen, path editing and handle modes, guides, the ruler display list against `tests/rulers.golden`, `UPDATE_GOLDEN=1` rewrites it); the randomized test gained a structure step (group, ungroup, clips, convert, vertex modes), about half of which are refused by design; unit tests in `path` and `snap`. Playwright `tools.spec.ts` (project `editor`): draw a rectangle with undo and redo (pixels), a pen path closed and edited in the inspector, group / clip / release (pixels), the canvas context menu (Group; none with the pen), a guide from the ruler. The older editor specs locate the main canvas with `canvas:not([data-ruler])`.
 
+### Milestone 6 — settled details
+
+Implemented as planned in "Milestone 6 plan" (section 10), with key edits patched in place (decided at review). What the plan left open or the implementation settled:
+
+**Native (`animate-editor`):**
+
+- **Modules:** `keying` (`EditMode`, the shown data at the playhead, keyed `set_node`, `key_at`, `toggle_key`, `set_ease`, `move_keys`, property values and labels), `workspace/animate` (mode, chosen animation, playhead, playback), `workspace/timeline` (rows, view, display list, lanes interactions, copy and paste).
+- **The mode lives in two places:** the `Workspace` owns Animate mode, the chosen animation, the playhead and playback; it hands the `Editor` an `EditMode` (`Design`, or `Animate { animation, time }`) that every `Tx` carries, so commands, gestures and JSON edits all key the same way, and `Editor::update` re-runs keyed edits from the state before the gesture. `Tx::set_node` dispatches on the mode; `set_node_base` is the old behavior.
+- **Shown values** are computed from the document (`Document::shown_data`), sampling each track with `animate_core::Track::sample` on a `Track` built from the editor's keys, not read from the projection's instance: inside a gesture update the instance still shows the previous update. Colors are quantized to `Rgba8`.
+- **Keyed `set_node`:** everything but the animatable properties (and name, hidden, locked) must equal the shown data, otherwise the edit is refused with a message naming what is not animatable ("Size and shape aren't animatable. Switch to Design mode to change them."). Changed properties become keys; a new track at a time after 0 also gets a key at 0 with the value shown before. With no animation the edit is refused ("Create an animation first."). Structure commands call `Tx::design_only` ("Switch to Design mode to delete layers." and so on); artboard size and background are Design-only, artboard name, position and guides are not.
+- **Tools in Animate mode:** grabs take the shown data; resize scales every node kind (`Grab::scale_only`); drawing tools are refused at `set_tool`, path editing at Enter, and a double-click only selects one level deeper. Delete deletes selected keys before nodes.
+- **Projection patching** (`Projection::patch_animations`): when every animation of the artboard still has the same tracks in order (targets resolved like the loader, `target_of`), the template's animation data and each track's `times`, `values` and `eases` are rewritten and the curve table is rebuilt in key order, deduplicated as the loader does, so a patched template equals a fresh build (the randomized test checks it after every step). Otherwise, or when a track would not load, the artboard is rebuilt as before.
+- **Choosing an animation:** the session's last-used one per artboard, else the saved `activeAnimation` if it belongs to the active artboard, else the first. `Workspace::animation` returns only a live animation, so an undo that removes the shown animation never leaves a stale key; the next collect chooses another. The chosen animation is written to `FileMeta::active_animation` (saved).
+- **Playback** runs through `Projection::play`/`advance` (the runtime's `Instance`), so loop modes are the runtime's. A rebuild while playing stops it (the new instance is paused), and every edit pauses first anyway. Pausing, and the end of a one-shot, round the playhead to a frame. `ChangeSet` gained `time`, `mode` and `timeline`; played frames set none of them.
+- **Timeline view:** fitted to the duration when the size or the animation changes (12 px padding each side); zoom 0.05–64 px per frame; panning keeps the start within the duration. Rows: layers with tracks, top-most first, each followed by its tracks in `PropPath` order; layers are expanded by default (collapsing is view state). Key marks are 6 px (layer summaries 4.5 px); hits within 6 px. Box select picks keys whose marks are inside; a summary counts as all its keys. A key drag moves every selected key by the same time delta, each landing on a frame (`move_keys`).
+- **Copy/paste:** pasted keys keep their eases and are rounded to frames; a paste with no animation does nothing.
+- **Measured** (native, `cargo run --release -p animate-editor --example bench`, 1,000 nodes, 300 tracks): Animate-mode drag update (keys an animated rotation) **0.105 ms** median, no rebuild (asserted); dragging all 600 keys 0.34 ms per update; a rebuild is 1.58 ms.
+
+**Boundary (`json`, `EditorApp`):**
+
+- Commands: `addAnimation { artboard, patch? }` ("Animation N", 1 s, 60 fps, loop; shown in Animate mode), `setAnimation { animation, patch: name, duration, fps, loop }`, `deleteAnimation`, `toggleKey { node, prop }`, `deleteKeys { keys }`, `setEase { keys, ease }` (`"linear"`, `"hold"` or points), `selectKeys { keys }`. `setNode` in Animate mode patches the shown data. Key IDs cross as decimal strings. Undo labels: "New animation", "Edit animation", "Delete animation", "Toggle key", "Delete keys", "Change interpolation", "Move keys", "Paste keys".
+- Queries: `animations(artboard)`, `animate_state` (on, artboard, animation, time, fps, duration, loop, playing), `timeline_rows` (node, prop, label, type, id, expanded, selected, keyHere), `selected_keys`; `node` shows the shown values and gains `keyState` (`"key"` or `"track"` per animated property path).
+- `EditorApp`: `frame(dt)` advances playback and returns whether it goes on; `set_animate`, `is_animate`, `choose_animation`, `set_time`, `step`, `go_to_start`, `go_to_end`, `play`, `pause`, `toggle_play`, `time`, `is_playing`, `copy_keys`, `paste_keys`, `set_timeline_canvas`, `set_timeline_size` (CSS px), `set_timeline_scroll`, `set_timeline_theme` (colors in `TimelineRole` order, font), `set_timeline_expanded`, `timeline_pointer_down/move/up`, `timeline_wheel`, `timeline_context_menu`, `timeline_cursor`, `set_preview_canvas`, `set_preview_size`. Dashed segments are drawn as short strokes (no `js-sys` for `setLineDash`).
+- **Parity preview:** its own `CanvasRenderer` and `Scene` for the active artboard, rebuilt by projection revision, with geometry patches replayed; drawn whenever the GL canvas is, with the runtime's contain fit. Opening another document drops its scene (keys and revisions start over).
+
+**`apps/editor`:**
+
+- **Slices added:** `entities/animation` (animate state, animations, timeline rows, key-toggle helper), `features/switch-mode` (the Design | Animate switch, in the toolbar's right group), `features/playback` (controls, the frame field updated through a ref from `Engine.onFrame`, shortcuts), `features/edit-animation` (animation picker with new, rename, delete; duration, fps and loop fields, scrubbable as gestures), `features/edit-keys` (the keys' context menu, Ctrl/Cmd+C and V), `widgets/timeline`. `features/view-options` gained the Canvas2D preview option and `PreviewPanel` (in the viewport). `shared/ui` gained `KeyToggle`, `NumberField`'s `adornment` and `disabledReason`, and a bottom side for `SidePanel` (the timeline: 240 px, 120–560, `animate.timelineHeight`). `shared/engine` gained `mountTimeline`, `Engine.onFrame`, the timeline canvas, and `useQuery` over several topics.
+- **Topics:** `animate`, `animations`, `timeline`, and `animated` (anything that changes what Animate mode shows: time, mode, keys); node queries subscribe to their node topic and `animated`. A mode change is a `project` change (the saved active animation).
+- **Frame loop:** while playing, each frame asks for the next; `dt` comes from rAF timestamps, 0 on the first frame, at most 0.25 s.
+- **Inspector in Animate mode:** key toggles on X, Y, rotation, scale, opacity, solid paint colors and stroke widths; W, H, R, gradient geometry, paint type, add/remove paint or stop, cap and join are disabled with "Not animatable" as the tooltip. The path section's fill rule and the artboard form stay enabled; their edits are refused with the status message.
+- **Shortcuts:** Shift+Space, `,` `.` Home End (capture phase, Animate mode only; plain Space still pans), Ctrl/Cmd+C and V for keys in Animate mode.
+- `--playhead` theme token (`#f24822`).
+
+**Measured:** editor wasm 288.6 → **338.9 KB gzipped** (+50.3 KB; 832.2 KB raw), of which `animate-render-canvas2d` is **6.8 KB** (332.0 KB without it). Runtime unchanged at 152.5 KB (the runtime wasm is byte-identical to milestone 5's).
+
+**Stress test during this milestone:** median 8.0–10.9 ms, p95 12.8–16.9 ms locally, above the 8 ms limit, while other applications kept the CPU at 38–77 %. A runtime wasm built from the milestone 5 commit in a separate worktree has the same SHA-256 as this milestone's, and the runtime's TypeScript is unchanged, so this is machine load (as in milestone 3).
+
+**Tests:** `crates/editor/tests/animate.rs` (12: entering and leaving Animate mode, a new animation for an empty artboard, keyed drags as one step, patching without rebuild, key IDs and eases kept, resize as scale, refused structure edits, inspector JSON at the playhead, toggles, eases and deletes, playback and loop modes, frame snapping, new animations and undo), `crates/editor/tests/timeline.rs` (11: rows, the lanes display list against `tests/timeline.golden`, scrub, click and Shift-click, box select, key drag with and without snapping, replacing a key, Escape, copy and paste across layers and times, the context menu, zoom), unit tests for frame ticks; the randomized test gained an Animate-mode step (keyed edits as transactions and gestures, a refused structure edit) and a key step (eases, key moves). Vitest covers the new topics. Playwright `animate.spec.ts` (project `editor`): keyframe in Animate mode, scrub and play (pixels at two times, the frame display after pausing); key drag on the timeline with undo (pixels); the interpolation menu, a refused delete with its message, and Design mode showing base values; the Canvas2D preview against the expected pixels at two times.
+
 ## 9. Open items
 
 - **WebGL context loss** stays unhandled (Phase 1 §9, left for later by decision). The editor keeps one context open for hours, so this is a real risk there; it shows a reload message, and autosave limits the damage.
@@ -433,7 +473,7 @@ Each milestone ends with all CI checks green and a visual check in the browser (
 3. ✅ **App shell and viewport.** Settled details, sizes and checks in "Milestone 3 — settled details" (end of section 8). `apps/editor` scaffold (Vite, React, Tailwind, shadcn, FSD + Steiger), `editor-wasm` bindings and change-set store, WebGL2 infinite canvas with all artboards, pan/zoom, overlay, select/move/resize/rotate and marquee, layers panel, inspector (transform, opacity, fills, strokes, gradients), artboard list, undo/redo, core shortcuts.
 4. ✅ **Persistence and export.** ProjectStore with IndexedDB autosave, projects page (routes in "Milestone 4 — settled details", end of section 8), open/save with File System Access and fallbacks, `.anim` export with load check.
 5. ✅ **Drawing tools.** Rectangle and ellipse tools, pen tool and path editing (handle modes, contours), group/ungroup, make clip/release, convert to path, snapping with the R-tree (pixels, objects, artboards), rulers and guides with guide snapping. Plan below; settled details, sizes and tests in "Milestone 5 — settled details" (end of section 8).
-6. **Animate.** Design/Animate modes, animation list, timeline (track list, key lanes, ruler, playhead, scrubbing, playback, key select/drag/copy, interpolation, frame snapping), Canvas2D parity preview.
+6. ✅ **Animate.** Design/Animate modes, animation list, timeline (track list, key lanes, ruler, playhead, scrubbing, playback, key select/drag/copy, interpolation, frame snapping), Canvas2D parity preview. Plan below; settled details, sizes and tests in "Milestone 6 — settled details" (end of section 8).
 7. **Curve editor.** Value graph, handle editing, flat-segment box, presets.
 8. **SVG import.** `usvg` mapping, gradient transforms, clip paths, import report, paste; size measured; browser comparison against Chrome's SVG rendering.
 9. **Hardening.** Benchmark document and editor performance tests in CI, the remaining Playwright flows (WYSIWYG check), README roadmap Status and CLAUDE.md updates.
@@ -509,3 +549,81 @@ Recommendations for the open details:
 **Boundary additions (JSON):** commands `group`, `ungroup`, `makeClip`, `releaseClip`, `setVertexMode`, `setVertex`, and `setNode`'s `fillRule`; `setArtboard`'s `guides`. Queries: `view` reports the new tools and whether path edit mode is on; `pathSelection` (node, selected vertices, their mode and position) for the inspector. `EditorApp` gains `set_snapping`, `set_theme`, ruler canvases and ruler pointer entry points.
 
 **Not in this milestone:** blocking structure edits in Animate mode (milestone 6 builds the mode), combining paths into one, boolean operations.
+
+### Milestone 6 plan — approved
+
+Order of work. As in milestone 5, each step ends with native tests (scripted pointer sequences checked against the document and undo), its JSON boundary, its UI, and a look in the browser.
+
+1. **Mode and keying core.** Workspace state (mode, animation, playhead), the shown values at the playhead, keyed edits and the Animate-mode blocks in `Tx`, animation commands, change set `time`/`mode`. Randomized test gains Animate-mode steps.
+2. **Canvas tools and inspector in Animate mode.** Move, resize (as scale) and rotate key their properties as one gesture; the inspector shows values at the playhead with key toggles.
+3. **Timeline model and display list** (`workspace/timeline.rs`): rows, time ruler, playhead, keys and segments; scrubbing, key select and box select, key drag with frame snapping, delete, copy/paste, interpolation. Text golden `tests/timeline.golden`.
+4. **Playback:** `frame(dt)`, loop modes, the rAF loop.
+5. **`editor-wasm`:** timeline canvas replay and theme, its pointer and wheel entry points, the Canvas2D parity preview (`animate-render-canvas2d`). Measure the editor wasm before and after.
+6. **App:** mode switch, `widgets/timeline` (header with the animation list and controls, DOM track list, lanes canvas), inspector key toggles, key context menu, shortcuts, parity preview panel.
+7. **Playwright flows, all checks, doc updates.**
+
+Recommendations for the open details:
+
+**Entering and leaving Animate mode.**
+- A **Design | Animate** switch in the toolbar. Animate selects the active artboard's last-used animation in this session, else the saved `activeAnimation` if it belongs to that artboard, else its first one; an artboard with no animation gets "Animation 1" (1 s, 60 fps, loop) created as one undo step ("New animation"), so Animate mode always has a timeline when it can.
+- The timeline panel exists only in Animate mode. Its header holds the **animation list** (a dropdown: the artboard's animations, New animation, Rename, Delete), so choosing another timeline is choosing from that list. Design leaves Animate mode; every artboard shows base values again.
+- The timeline follows the active artboard (§5.1). If the selection moves to another artboard, that artboard's animation is chosen by the same rule, except that nothing is created: an artboard without animations shows an empty timeline with a "New animation" button, and canvas edits there are refused ("Create an animation first").
+- Projects always open in Design mode. Mode, chosen animation and playhead are workspace state (not undoable); the chosen animation is still written to `activeAnimation` as before.
+- Entering Animate mode switches to the Select tool, ends path editing and the pen.
+
+**What an edit does in Animate mode.** Every edit goes through `Tx` with a keying context (animation, playhead time). `set_node` compares the new data with the **shown data** (base values with the animation sampled at the playhead by `animate_core::Track::sample`, so values match the preview exactly) and turns each changed animatable property into a key at the playhead:
+
+| Change | In Animate mode |
+|---|---|
+| `x, y, rotation, scaleX, scaleY, originX, originY, opacity` | key at the playhead |
+| solid fill/stroke color, stroke width, gradient stop color and offset | key (`fills.N.color`, `strokes.N.width`, `…stops.M.color/offset`) |
+| `w, h, r`, contours and vertices, fill rule, paint kind or count, gradient points and radius, stroke cap/join/miter, `clip` | refused: "Size isn't animatable — switch to Design mode to change it" (worded per property) |
+| name, `hidden`, `locked`, layer expansion, guides, artboard position | allowed; base data, no key |
+| artboard size and background | refused (not animatable) |
+| structure: add, delete, reorder, group/ungroup, clips, convert to path, drawing tools, pen, path editing | refused with the hint (the proposal of §1.4, adopted) |
+| animation add, rename, delete, duration, fps, loop mode | allowed (undoable) |
+
+- A key already at the playhead (same time within 1e-6 s) gets the new value and keeps its ease and `KeyId`. A new key is linear.
+- **A new track at a playhead after 0 also gets a key at 0 with the value shown before the edit**, so "go to 1 s, drag the shape" makes motion at once. (Alternative: only the key at the playhead, which leaves the property constant until a second key is added.)
+- Only changed properties are keyed: a Shift-constrained horizontal move keys `x` alone.
+- Base values never change in Animate mode, except for the allowed fields above.
+- **Resize in Animate mode scales**: since `w`/`h` are not animatable, the handles change `scaleX`/`scaleY` for every node (as for groups in Design mode), and the multi-selection box does the same. Rotate is unchanged.
+- A drag or a scrubbed number is one gesture, so one undo step ("Move", "Resize", "Rotate", "Edit") whatever keys and tracks it made. Undo restores keys and the key selection, not the playhead.
+- **Inspector:** shows the shown values; non-animatable fields are disabled with the hint as a tooltip. Each animatable field (transform, opacity, solid paint color, stroke width) gets a key toggle: filled diamond when a key is at the playhead (click removes it), hollow when the property is animated elsewhere (click adds a key with the shown value), faint when not animated (click adds a key, creating the track). Gradient stop keys come from editing values and appear in the timeline.
+
+**Playhead and time.**
+- The playhead is workspace state in seconds, per workspace (kept when switching animations, clamped to the duration). Scrubbing and stepping land on frames (`frame / fps`, fps default 60); playback runs in continuous time and **pausing rounds to the nearest frame**, so keys made after a pause land on frames.
+- The canvas shows the active artboard's animation at the playhead (`Projection::seek`, no rebuild); other artboards show base values.
+- Change set gains `time` (playhead set by a scrub, step, seek, pause or end of playback, not every played frame) and `mode` (mode or chosen animation). The time display in the header reads `app.time()` in the frame loop and writes it through a ref (§3); nothing in React re-renders per frame.
+
+**Timeline layout** (a bottom panel across the full width, between the main row and the status bar; height 240 px by default, 120–560 px, resized from its top edge, kept in `localStorage` like the side panels):
+- **Header (DOM):** animation dropdown; play/pause, step back/forward, go to start/end; the current frame (editable); duration (seconds), fps, loop mode (one-shot, loop, ping-pong).
+- **Track list (DOM, 220 px):** one row per node with tracks in the animation (top-most first, like the layers panel, flat), each expandable into its property rows (label such as "X", "Fill 1 color", "Stop 2 offset", and the key toggle). Clicking a node row selects the node. Expansion is local state (not saved, not undoable). Rows are 24 px; the DOM list scrolls and sends its scroll position to Rust; the wheel over the lanes scrolls the DOM list, so both stay aligned.
+- **Lanes (Canvas2D, display list from Rust):** a 24 px time ruler with frame numbers (steps 1, 2, 5 × 10ⁿ frames, labels at least 50 px apart, the rulers' rule), the area past the duration shaded, the playhead (accent line with a handle in the ruler), keys as diamonds (linear), squares (hold) and circles (cubic), selected keys in the accent color, and a thin bar between keys of one track (dashed after a hold key). Node rows show summary keys (one per distinct time of that node's keys). The view starts fitted to the duration; Ctrl/Cmd+wheel zooms time around the pointer, Shift+wheel pans it. Colors and font come from theme tokens via `set_timeline_theme` (like `set_ruler_theme`).
+
+**Timeline interactions** (all in `animate-editor`; times snap to frames, Ctrl/Cmd during a drag turns snapping off as on the canvas):
+- **Scrub:** press or drag in the ruler moves the playhead (pauses playback).
+- **Select:** click a key selects it (Shift toggles); click a summary key selects that node's keys at that time; click empty lane space clears the key selection and starts a box select (Shift adds). Selecting keys keeps the node selection; selecting nodes on the canvas or in the layers panel clears the key selection (as `Selection::nodes` does now).
+- **Drag** selected keys: one gesture ("Move keys"), times snapped to frames, clamped to ≥ 0 (past the duration is allowed, shown shaded). A moved key that lands on an unselected key of the same track replaces it. Escape cancels.
+- **Delete/Backspace** deletes selected keys when any are selected (before nodes; in Animate mode nodes cannot be deleted anyway).
+- **Copy/paste (Ctrl/Cmd+C, V):** an internal clipboard (not the system one, which waits for node copy/paste) of the selected keys with their `(node, prop)`, times relative to the earliest. Paste puts the earliest at the playhead. If the copied keys come from one node and exactly one other node is selected, they go to that node's same properties (refused with the loader's message if it lacks a paint); otherwise to their original nodes. Pasted keys replace keys at the same times and become the selection.
+- **Interpolation:** right-click on keys (selecting the key first if unselected) opens a context menu: Hold, Linear, Ease in, Ease out, Ease in-out (CSS `ease-in`, `ease-out`, `ease-in-out` cubic presets), then Copy, Paste, Delete. It sets the ease of the segments that start at the selected keys, as one step ("Change interpolation"). The curve editor and its handle dragging stay in milestone 7.
+
+**Playback.**
+- Play/pause button; shortcuts: **Shift+Space** play/pause (Space stays pan), **, / .** one frame back/forward, **Home / End** start/end. Shortcuts act only in Animate mode and not while typing.
+- Playback follows the animation's loop mode, like the runtime: one-shot stops at the end (Play at the end restarts from 0), loop wraps, ping-pong bounces. Pause keeps the playhead (rounded to a frame).
+- `EditorApp::frame(dt)` advances playback and returns whether it is still playing; the engine keeps requesting frames while it is, with `dt` from rAF timestamps (0 on the first frame). The canvas, overlay (selection follows the animated shapes) and timeline redraw each played frame; panels do not.
+- Any edit, a press on the canvas or the lanes, undo/redo, or a mode change pauses first.
+
+**Canvas2D parity preview.** A "Canvas2D preview" toggle in the View menu (kept in `localStorage`) shows a floating panel in the viewport's bottom-right corner (240 px wide, artboard aspect, contain fit, labelled "Canvas2D"). `editor-wasm` draws the active artboard into it with `animate-render-canvas2d` (own `Scene`, synced by projection revision like the GL scenes) from the same instance, whenever the GL canvas redraws, so it shows the playhead and playback too.
+
+**Boundary additions.**
+- Commands: `addAnimation { artboard, patch? }` (selects it in Animate mode), `setAnimation { animation, patch: name, duration, fps, loop }`, `deleteAnimation`, `toggleKey { node, prop }` (at the playhead), `deleteKeys { keys }`, `setEase { keys, ease }`; `setNode` keys as above in Animate mode.
+- `EditorApp`: `set_mode`, `set_animation`, `set_time`, `play`, `pause`, `step(frames)`, `time()`, `is_playing()`, `copy_keys`, `paste_keys`, timeline `set_timeline_canvas`, `set_timeline_size`, `set_timeline_scroll`, `set_timeline_theme`, `timeline_pointer_down/move/up`, `timeline_wheel`, `timeline_context_menu`, `set_preview_canvas`.
+- Queries: `animations(artboard)`, `animate` (mode, animation, time, fps, duration, loop, playing), `timelineRows` (the rows the DOM list shows, in the order the canvas draws them), `node` gains per-field `keyState` in Animate mode.
+
+**Key edits patch the projection's tracks in place (decided at review).** §1.2 rebuilt the projection for every key edit, which in Animate mode would mean a rebuild per drag update. Instead, after an edit the projection compares each animation of its artboard with the template's: when the set of tracks (targets, in order) is unchanged, it replaces only the `times`, `values` and `eases` of the tracks that differ (key counts may change; `find_key` copes with any cursor), appends new cubic curves to `Artboard::curves`, and calls `Instance::refresh`. A full rebuild remains only when a track is added or removed (the instance sizes its per-track cursors at creation), so at most once per gesture. No `animate-core` change; playback still runs through the runtime's `advance`/`apply`. Considered and rejected: rebuilding only the animations (a new `animate-core` entry point, still O(animation) per update), and applying the document's tracks from the editor as Rive's runtime applies its live keyframe objects (needs `Instance` setters and re-implements playback outside the runtime, against "one engine everywhere"). The bench gains an Animate-mode drag update, also timed in the browser.
+
+`animate-render-canvas2d` in the editor wasm is measured when added (estimate: 15–30 KB gzipped).
+
+**Not in this milestone:** curve editor and handle dragging (milestone 7), node copy/paste, onion skinning, work area (v1), per-key default ease settings.

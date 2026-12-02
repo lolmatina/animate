@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type PointerEvent,
+  type ReactNode,
+} from "react";
 
 import { cn } from "@/shared/lib";
 
@@ -21,6 +28,10 @@ export interface NumberFieldProps {
   scale?: number;
   suffix?: string;
   disabled?: boolean;
+  /** Why the field is disabled (a tooltip). */
+  disabledReason?: string;
+  /** Shown after the value (a keyframe toggle). */
+  adornment?: ReactNode;
   className?: string;
   /** A typed value (Enter, blur, arrow keys). */
   onCommit: (value: number) => void;
@@ -50,6 +61,8 @@ export function NumberField({
   scale = 1,
   suffix,
   disabled,
+  disabledReason,
+  adornment,
   className,
   onCommit,
   onScrubStart,
@@ -138,11 +151,11 @@ export function NumberField({
 
   return (
     <label
-      title={title}
+      title={disabled && disabledReason ? disabledReason : title}
       className={cn(
         "flex h-7 min-w-0 items-center gap-1 rounded-md border border-transparent bg-input/30 px-1.5",
         "focus-within:border-ring hover:border-input",
-        disabled && "pointer-events-none opacity-50",
+        disabled && "opacity-50 *:pointer-events-none",
         className,
       )}
     >
@@ -169,6 +182,7 @@ export function NumberField({
         onKeyDown={onKeyDown}
       />
       {suffix && <span className="shrink-0 text-muted-foreground">{suffix}</span>}
+      {adornment}
     </label>
   );
 }

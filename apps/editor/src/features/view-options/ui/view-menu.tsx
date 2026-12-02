@@ -44,6 +44,12 @@ export function ViewMenu() {
           Rulers
           <DropdownMenuShortcut>Shift+R</DropdownMenuShortcut>
         </DropdownMenuCheckboxItem>
+        <DropdownMenuCheckboxItem
+          checked={options.preview}
+          onCheckedChange={(v) => setViewOptions({ preview: v })}
+        >
+          Canvas2D preview
+        </DropdownMenuCheckboxItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );

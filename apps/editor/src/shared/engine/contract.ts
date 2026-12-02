@@ -58,7 +58,66 @@ export interface NodeInfo {
   clipGroup: boolean;
   /** Paths only. */
   fillRule: FillRule | null;
+  /**
+   * Animate mode: per animated property path (`x`, `fills.0.color`...),
+   * `"key"` (a key at the playhead) or `"track"` (animated, no key here).
+   */
+  keyState: Record<string, KeyState>;
 }
+
+/** A property's keys at the playhead: none, elsewhere only, or here. */
+export type KeyState = "key" | "track";
+
+export type LoopMode = "oneShot" | "loop" | "pingPong";
+
+export interface AnimationInfo {
+  key: Key;
+  id: string;
+  name: string;
+  /** Seconds. */
+  duration: number;
+  fps: number | null;
+  loop: LoopMode;
+}
+
+/** Mode, shown animation, playhead and playback. */
+export interface AnimateInfo {
+  on: boolean;
+  /** The active artboard (the timeline's). */
+  artboard: Key | null;
+  animation: Key | null;
+  /** Seconds. */
+  time: number;
+  fps: number;
+  duration: number;
+  loop: LoopMode | null;
+  playing: boolean;
+}
+
+/** A row of the timeline's track list. */
+export interface TimelineRow {
+  node: Key;
+  /** The track's property path; null on a layer row. */
+  prop: string | null;
+  /** The property's label, or the layer's name. */
+  label: string | null;
+  type: NodeType;
+  id: string;
+  expanded: boolean;
+  selected: boolean;
+  /** Track rows: a key at the playhead. */
+  keyHere: boolean;
+}
+
+/** An ease in the file's form: `"linear"`, `"hold"` or cubic-bezier points. */
+export type Ease = "linear" | "hold" | [number, number, number, number];
+
+export type AnimationPatch = Partial<{
+  name: string;
+  duration: number;
+  fps: number;
+  loop: LoopMode;
+}>;
 
 export interface Layer {
   key: Key;
@@ -154,6 +213,12 @@ export interface ChangeSet {
   history: boolean;
   document: boolean;
   view: boolean;
+  /** The playhead was set, or playback started or stopped. */
+  time: boolean;
+  /** Design/Animate mode or the shown animation. */
+  mode: boolean;
+  /** The timeline's rows. */
+  timeline: boolean;
   /** A refused edit's message. */
   status: string | null;
 }
@@ -200,4 +265,11 @@ export type Command =
   | { type: "group" | "ungroup" | "makeClip" | "releaseClip" | "toggleClip"; nodes: Key[] }
   | { type: "convertToPath"; nodes: Key[] }
   | { type: "setVertexMode"; node: Key; vertices: [number, number][]; mode: HandleMode }
-  | { type: "setVertex"; node: Key; contour: number; index: number; x: number; y: number };
+  | { type: "setVertex"; node: Key; contour: number; index: number; x: number; y: number }
+  | { type: "addAnimation"; artboard: Key; patch?: AnimationPatch }
+  | { type: "setAnimation"; animation: Key; patch: AnimationPatch }
+  | { type: "deleteAnimation"; animation: Key }
+  | { type: "toggleKey"; node: Key; prop: string }
+  | { type: "deleteKeys"; keys: string[] }
+  | { type: "setEase"; keys: string[]; ease: Ease }
+  | { type: "selectKeys"; keys: string[] };

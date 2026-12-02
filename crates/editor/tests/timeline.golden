@@ -1,0 +1,84 @@
+rect 0 0 424 120 background
+rect 412.5 24 11.5 96 past-end
+key 12 36 diamond 4.5 key
+key 412 36 diamond 4.5 key
+line 12 60.5 412 60.5 segment
+key 12 60 diamond 6 key
+key 412 60 diamond 6 key-selected
+line 12 84.5 412 84.5 segment
+key 12 84 diamond 6 key
+key 412 84 diamond 6 key
+rect 0 0 424 24 ruler
+line 12.5 14 12.5 24 tick
+text 15.5 9 "0" text
+line 19.5 20 19.5 24 tick
+line 25.5 20 25.5 24 tick
+line 32.5 20 32.5 24 tick
+line 39.5 20 39.5 24 tick
+line 45.5 20 45.5 24 tick
+line 52.5 20 52.5 24 tick
+line 59.5 20 59.5 24 tick
+line 65.5 20 65.5 24 tick
+line 72.5 20 72.5 24 tick
+line 79.5 14 79.5 24 tick
+text 82.5 9 "10" text
+line 85.5 20 85.5 24 tick
+line 92.5 20 92.5 24 tick
+line 99.5 20 99.5 24 tick
+line 105.5 20 105.5 24 tick
+line 112.5 20 112.5 24 tick
+line 119.5 20 119.5 24 tick
+line 125.5 20 125.5 24 tick
+line 132.5 20 132.5 24 tick
+line 139.5 20 139.5 24 tick
+line 145.5 14 145.5 24 tick
+text 148.5 9 "20" text
+line 152.5 20 152.5 24 tick
+line 159.5 20 159.5 24 tick
+line 165.5 20 165.5 24 tick
+line 172.5 20 172.5 24 tick
+line 179.5 20 179.5 24 tick
+line 185.5 20 185.5 24 tick
+line 192.5 20 192.5 24 tick
+line 199.5 20 199.5 24 tick
+line 205.5 20 205.5 24 tick
+line 212.5 14 212.5 24 tick
+text 215.5 9 "30" text
+line 219.5 20 219.5 24 tick
+line 225.5 20 225.5 24 tick
+line 232.5 20 232.5 24 tick
+line 239.5 20 239.5 24 tick
+line 245.5 20 245.5 24 tick
+line 252.5 20 252.5 24 tick
+line 259.5 20 259.5 24 tick
+line 265.5 20 265.5 24 tick
+line 272.5 20 272.5 24 tick
+line 279.5 14 279.5 24 tick
+text 282.5 9 "40" text
+line 285.5 20 285.5 24 tick
+line 292.5 20 292.5 24 tick
+line 299.5 20 299.5 24 tick
+line 305.5 20 305.5 24 tick
+line 312.5 20 312.5 24 tick
+line 319.5 20 319.5 24 tick
+line 325.5 20 325.5 24 tick
+line 332.5 20 332.5 24 tick
+line 339.5 20 339.5 24 tick
+line 345.5 14 345.5 24 tick
+text 348.5 9 "50" text
+line 352.5 20 352.5 24 tick
+line 359.5 20 359.5 24 tick
+line 365.5 20 365.5 24 tick
+line 372.5 20 372.5 24 tick
+line 379.5 20 379.5 24 tick
+line 385.5 20 385.5 24 tick
+line 392.5 20 392.5 24 tick
+line 399.5 20 399.5 24 tick
+line 405.5 20 405.5 24 tick
+line 412.5 14 412.5 24 tick
+text 415.5 9 "60" text
+line 419.5 20 419.5 24 tick
+line 0 23.5 424 23.5 border
+line 412.5 0 412.5 120 border
+line 212.5 0 212.5 120 playhead
+rect 208 2 9 16 playhead

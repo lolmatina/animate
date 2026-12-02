@@ -11,8 +11,8 @@ export function useShortcuts() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (isTyping(e.target)) return;
-      // Space pans while held.
-      if (e.key === " ") {
+      // Space pans while held (Shift+Space plays, in the playback feature).
+      if (e.key === " " && !e.shiftKey) {
         e.preventDefault();
         if (!e.repeat) engine.run((app) => app.set_space(true));
         return;

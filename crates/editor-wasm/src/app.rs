@@ -1,10 +1,12 @@
 use std::collections::HashMap;
 
-use animate_core::{Mat2D, Paint, PaintKind, StrokeStyle};
+use animate_core::{Alignment, Fit, Mat2D, NodeId, Paint, PaintKind, StrokeStyle, fit_transform};
 use animate_editor::{
-    ArtboardKey, Editor, Pointer, Rgba8, RulerItem, RulerRole, SnapSettings, Tool, Workspace,
+    ArtboardKey, Editor, KeyShape, Pointer, Rgba8, RulerItem, RulerRole, SnapSettings,
+    TimelineItem, TimelineRole, Tool, Workspace,
 };
 use animate_render::{GlRenderer, Rect, Renderer, Scene};
+use animate_render_canvas2d::CanvasRenderer;
 use wasm_bindgen::prelude::*;
 use web_sys::{
     CanvasRenderingContext2d, HtmlCanvasElement, WebGl2RenderingContext, WebGlContextAttributes,
@@ -32,6 +34,71 @@ pub struct EditorApp {
     /// The top and left ruler canvases (sized by the host).
     rulers: Option<[CanvasRenderingContext2d; 2]>,
     ruler_theme: RulerTheme,
+    /// The timeline's key lanes canvas.
+    timeline: Option<CanvasRenderingContext2d>,
+    timeline_theme: TimelineTheme,
+    /// The Canvas2D parity preview, when shown.
+    preview: Option<Preview>,
+    /// Paths patched since the last frame, per artboard (for the preview).
+    preview_geometry: Vec<(ArtboardKey, NodeId)>,
+}
+
+/// The active artboard drawn by the runtime's default backend, Canvas2D, on
+/// a small canvas, to check parity with the WebGL2 canvas (design doc §5.1).
+struct Preview {
+    renderer: CanvasRenderer,
+    /// The artboard and projection revision the scene was built for.
+    scene: Option<(ArtboardKey, u64, Scene)>,
+    /// Backing store size (device px).
+    width: u32,
+    height: u32,
+}
+
+/// Lanes colors by `TimelineRole` (CSS colors from the app's theme) and
+/// font.
+struct TimelineTheme {
+    colors: Vec<String>,
+    font: String,
+}
+
+impl Default for TimelineTheme {
+    fn default() -> Self {
+        let colors = [
+            "#18181b",               // background
+            "#1c1c1f",               // ruler
+            "#2e2e33",               // border
+            "#5c5f6a",               // tick
+            "#9a9ca5",               // text
+            "rgba(56,139,253,0.10)", // row-selected
+            "rgba(0,0,0,0.25)",      // past-end
+            "#4b4e57",               // segment
+            "#c8cad0",               // key
+            "#388bfd",               // key-selected
+            "#f24822",               // playhead
+            "rgba(56,139,253,0.20)", // marquee
+        ];
+        Self {
+            colors: colors.map(String::from).to_vec(),
+            font: "10px sans-serif".into(),
+        }
+    }
+}
+
+impl TimelineTheme {
+    fn color(&self, role: TimelineRole) -> &str {
+        self.colors
+            .get(role as usize)
+            .map_or("#888", String::as_str)
+    }
+}
+
+fn context_2d(canvas: &HtmlCanvasElement) -> Result<CanvasRenderingContext2d, JsError> {
+    canvas
+        .get_context("2d")
+        .ok()
+        .flatten()
+        .and_then(|c| c.dyn_into::<CanvasRenderingContext2d>().ok())
+        .ok_or_else(|| JsError::new("Canvas2D is not available"))
 }
 
 /// Ruler colors (CSS colors from the app's theme) and font.
@@ -97,6 +164,10 @@ impl EditorApp {
             pixel_ratio: 1.0,
             rulers: None,
             ruler_theme: RulerTheme::default(),
+            timeline: None,
+            timeline_theme: TimelineTheme::default(),
+            preview: None,
+            preview_geometry: Vec::new(),
         })
     }
 
@@ -106,6 +177,13 @@ impl EditorApp {
         for (_, (_, scene)) in self.scenes.drain() {
             scene.destroy(&mut self.gl);
         }
+        // Keys and revisions start over in the new document.
+        if let Some(p) = &mut self.preview {
+            if let Some((_, _, scene)) = p.scene.take() {
+                scene.destroy(&mut p.renderer);
+            }
+        }
+        self.preview_geometry.clear();
         let viewport = self.ws.viewport();
         let (snapping, rulers) = (self.ws.snapping, self.ws.rulers());
         self.ws = Workspace::new(editor);
@@ -147,16 +225,189 @@ impl EditorApp {
         );
     }
 
-    /// Draws the canvas if anything changed. Returns whether it drew.
-    pub fn frame(&mut self) -> bool {
-        if !self.ws.needs_render() || self.width == 0 || self.height == 0 {
-            return false;
+    /// Advances playback by `dt` seconds, then draws the canvas and the
+    /// timeline if anything changed. Returns whether playback goes on (the
+    /// host then asks for another frame).
+    pub fn frame(&mut self, dt: f32) -> bool {
+        let playing = self.ws.advance(dt);
+        if self.ws.needs_render() && self.width > 0 && self.height > 0 {
+            self.sync_scenes();
+            self.draw();
+            self.draw_rulers();
+            self.draw_preview();
+            self.ws.rendered();
         }
-        self.sync_scenes();
-        self.draw();
-        self.draw_rulers();
-        self.ws.rendered();
-        true
+        if self.ws.take_timeline_dirty() {
+            self.draw_timeline();
+        }
+        playing
+    }
+
+    // ---- Animate mode (milestone 6) ----
+
+    /// Enters or leaves Animate mode.
+    pub fn set_animate(&mut self, on: bool) {
+        self.ws.set_animate(on);
+    }
+
+    pub fn is_animate(&self) -> bool {
+        self.ws.is_animate()
+    }
+
+    /// Shows an animation (Animate mode). Unknown keys are ignored.
+    pub fn choose_animation(&mut self, animation: &str) {
+        if let Some(key) = animate_editor::json::parse_animation_key(animation) {
+            self.ws.choose_animation(key);
+        }
+    }
+
+    /// Moves the playhead (seconds; lands on a frame).
+    pub fn set_time(&mut self, t: f32) {
+        self.ws.set_time(t);
+    }
+
+    pub fn step(&mut self, frames: i32) {
+        self.ws.step(frames);
+    }
+
+    pub fn go_to_start(&mut self) {
+        self.ws.go_to_start();
+    }
+
+    pub fn go_to_end(&mut self) {
+        self.ws.go_to_end();
+    }
+
+    pub fn play(&mut self) {
+        self.ws.play();
+    }
+
+    pub fn pause(&mut self) {
+        self.ws.pause();
+    }
+
+    pub fn toggle_play(&mut self) {
+        self.ws.toggle_play();
+    }
+
+    /// The playhead in seconds (read by the host every played frame).
+    pub fn time(&self) -> f32 {
+        self.ws.time()
+    }
+
+    pub fn is_playing(&self) -> bool {
+        self.ws.is_playing()
+    }
+
+    /// Copies the selected keys; returns how many.
+    pub fn copy_keys(&mut self) -> u32 {
+        self.ws.copy_keys() as u32
+    }
+
+    pub fn paste_keys(&mut self) {
+        self.ws.paste_keys();
+    }
+
+    /// Shows or hides a layer's track rows.
+    pub fn set_timeline_expanded(&mut self, node: &str, expanded: bool) {
+        self.ws.set_timeline_expanded_json(node, expanded);
+    }
+
+    /// The key lanes canvas; its backing store is sized by the host.
+    pub fn set_timeline_canvas(&mut self, canvas: &HtmlCanvasElement) -> Result<(), JsError> {
+        self.timeline = Some(context_2d(canvas)?);
+        self.ws.set_timeline_size(0.0, 0.0);
+        Ok(())
+    }
+
+    /// The lanes canvas size in CSS px (its backing store is that times the
+    /// device pixel ratio).
+    pub fn set_timeline_size(&mut self, width: f32, height: f32) {
+        self.ws.set_timeline_size(width, height);
+    }
+
+    /// The rows' scroll position (from the host's track list).
+    pub fn set_timeline_scroll(&mut self, y: f32) {
+        self.ws.set_timeline_scroll(y);
+    }
+
+    /// Lanes colors (any CSS color) in `TimelineRole` order, and the font.
+    pub fn set_timeline_theme(&mut self, colors: Vec<String>, font: String) {
+        self.timeline_theme = TimelineTheme { colors, font };
+        self.ws.mark_timeline_dirty();
+    }
+
+    pub fn timeline_pointer_down(&mut self, x: f32, y: f32, flags: u32) {
+        self.ws.timeline_pointer_down(pointer(x, y, flags));
+    }
+
+    pub fn timeline_pointer_move(&mut self, x: f32, y: f32, flags: u32) {
+        self.ws.timeline_pointer_move(pointer(x, y, flags));
+    }
+
+    pub fn timeline_pointer_up(&mut self, x: f32, y: f32, flags: u32) {
+        self.ws.timeline_pointer_up(pointer(x, y, flags));
+    }
+
+    /// Ctrl/Cmd+wheel zooms time; otherwise `dx` pans it.
+    pub fn timeline_wheel(&mut self, dx: f32, dy: f32, zoom: bool, x: f32) {
+        self.ws.timeline_wheel(dx, dy, zoom, x);
+    }
+
+    /// A right-click on the lanes: selects the key under the pointer and
+    /// returns whether to show the keys' menu.
+    pub fn timeline_context_menu(&mut self, x: f32, y: f32, flags: u32) -> bool {
+        self.ws.timeline_context_menu(pointer(x, y, flags))
+    }
+
+    pub fn timeline_cursor(&self, x: f32, y: f32) -> String {
+        self.ws.timeline_cursor(x, y).name()
+    }
+
+    pub fn animate_state(&self) -> String {
+        self.ws.animate_json()
+    }
+
+    pub fn animations(&self, artboard: &str) -> String {
+        self.ws.animations_json(artboard)
+    }
+
+    pub fn timeline_rows(&self) -> String {
+        self.ws.timeline_rows_json()
+    }
+
+    pub fn selected_keys(&self) -> String {
+        self.ws.selected_keys_json()
+    }
+
+    /// Shows the Canvas2D parity preview on `canvas`, or hides it (`None`).
+    pub fn set_preview_canvas(&mut self, canvas: Option<HtmlCanvasElement>) -> Result<(), JsError> {
+        if let Some(mut old) = self.preview.take() {
+            if let Some((_, _, scene)) = old.scene.take() {
+                scene.destroy(&mut old.renderer);
+            }
+        }
+        if let Some(canvas) = canvas {
+            let renderer = CanvasRenderer::new(context_2d(&canvas)?).map_err(|e| js_err(&e))?;
+            self.preview = Some(Preview {
+                renderer,
+                scene: None,
+                width: canvas.width(),
+                height: canvas.height(),
+            });
+        }
+        self.preview_geometry.clear();
+        self.ws.mark_view_changed();
+        Ok(())
+    }
+
+    /// The preview canvas's backing store size (device px), set by the host.
+    pub fn set_preview_size(&mut self, width: u32, height: u32) {
+        if let Some(p) = &mut self.preview {
+            p.width = width;
+            p.height = height;
+            self.ws.mark_view_changed();
+        }
     }
 
     // ---- Input (screen coordinates: CSS px from the canvas's top-left) ----
@@ -233,14 +484,7 @@ impl EditorApp {
         top: &HtmlCanvasElement,
         left: &HtmlCanvasElement,
     ) -> Result<(), JsError> {
-        let context = |c: &HtmlCanvasElement| {
-            c.get_context("2d")
-                .ok()
-                .flatten()
-                .and_then(|c| c.dyn_into::<CanvasRenderingContext2d>().ok())
-                .ok_or_else(|| JsError::new("Canvas2D is not available"))
-        };
-        self.rulers = Some([context(top)?, context(left)?]);
+        self.rulers = Some([context_2d(top)?, context_2d(left)?]);
         self.ws.mark_view_changed();
         Ok(())
     }
@@ -398,6 +642,10 @@ impl EditorApp {
             let revision = projection.revision();
             let geometry = projection.take_geometry_changes();
             let template = projection.template();
+            if self.preview.is_some() {
+                self.preview_geometry
+                    .extend(geometry.iter().map(|&id| (key, id)));
+            }
             match self.scenes.get_mut(&key) {
                 Some((built, scene)) if *built == revision => {
                     for id in geometry {
@@ -502,6 +750,168 @@ impl EditorApp {
                             let _ = ctx.fill_text(&text, at[0].into(), at[1].into());
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+impl EditorApp {
+    /// Draws the active artboard into the parity preview (contain fit, as
+    /// the runtime's default), from the same instance as the GL canvas.
+    fn draw_preview(&mut self) {
+        let geometry = std::mem::take(&mut self.preview_geometry);
+        let Some(preview) = &mut self.preview else {
+            return;
+        };
+        let doc = self.ws.editor.doc();
+        let Some(artboard) = doc
+            .meta
+            .active_artboard
+            .filter(|&a| doc.artboard(a).is_some_and(|a| a.attached))
+            .or_else(|| doc.artboards().next().map(|(k, _)| k))
+        else {
+            return;
+        };
+        let Some(projection) = self.ws.editor.projection(artboard) else {
+            return;
+        };
+        let template = projection.template();
+        let revision = projection.revision();
+        match &mut preview.scene {
+            Some((key, built, scene)) if *key == artboard && *built == revision => {
+                for (_, id) in geometry.iter().filter(|(k, _)| *k == artboard) {
+                    scene.replace_path(
+                        &mut preview.renderer,
+                        *id,
+                        &template.nodes.shape[id.index()],
+                    );
+                }
+            }
+            _ => {
+                let scene = Scene::new(&mut preview.renderer, template);
+                if let Some((_, _, old)) = preview.scene.replace((artboard, revision, scene)) {
+                    old.destroy(&mut preview.renderer);
+                }
+            }
+        }
+        if preview.width == 0 || preview.height == 0 {
+            return;
+        }
+        let view = fit_transform(
+            Fit::Contain,
+            Alignment::CENTER,
+            [template.width, template.height],
+            [preview.width as f32, preview.height as f32],
+            self.pixel_ratio,
+        );
+        let (_, _, scene) = preview.scene.as_mut().expect("built above");
+        scene.draw(
+            &mut preview.renderer,
+            projection.instance(),
+            &view,
+            preview.width,
+            preview.height,
+        );
+    }
+
+    /// Replays the timeline lanes' display list on its canvas.
+    fn draw_timeline(&mut self) {
+        let Some(ctx) = &self.timeline else {
+            return;
+        };
+        let items = self.ws.timeline_items();
+        let ratio = f64::from(self.pixel_ratio);
+        let theme = &self.timeline_theme;
+        let _ = ctx.set_transform(ratio, 0.0, 0.0, ratio, 0.0, 0.0);
+        if let Some(c) = ctx.canvas() {
+            ctx.clear_rect(
+                0.0,
+                0.0,
+                f64::from(c.width()) / ratio,
+                f64::from(c.height()) / ratio,
+            );
+        }
+        ctx.set_line_width(1.0);
+        ctx.set_font(&theme.font);
+        ctx.set_text_baseline("middle");
+        ctx.set_text_align("left");
+        for item in items {
+            match item {
+                TimelineItem::Rect { x, y, w, h, role } => {
+                    ctx.set_fill_style_str(theme.color(role));
+                    ctx.fill_rect(x.into(), y.into(), w.into(), h.into());
+                    if role == TimelineRole::Marquee {
+                        ctx.set_stroke_style_str(theme.color(TimelineRole::KeySelected));
+                        ctx.stroke_rect(
+                            f64::from(x.round()) + 0.5,
+                            f64::from(y.round()) + 0.5,
+                            w.into(),
+                            h.into(),
+                        );
+                    }
+                }
+                TimelineItem::Line {
+                    from,
+                    to,
+                    dashed,
+                    role,
+                } => {
+                    ctx.set_stroke_style_str(theme.color(role));
+                    ctx.begin_path();
+                    let (a, b) = (
+                        [f64::from(from[0]), f64::from(from[1])],
+                        [f64::from(to[0]), f64::from(to[1])],
+                    );
+                    if dashed {
+                        // 3 px on, 3 px off.
+                        let length = (b[0] - a[0]).hypot(b[1] - a[1]);
+                        let dir = [(b[0] - a[0]) / length, (b[1] - a[1]) / length];
+                        let mut s = 0.0;
+                        while s < length {
+                            let e = (s + 3.0).min(length);
+                            ctx.move_to(a[0] + dir[0] * s, a[1] + dir[1] * s);
+                            ctx.line_to(a[0] + dir[0] * e, a[1] + dir[1] * e);
+                            s += 6.0;
+                        }
+                    } else {
+                        ctx.move_to(a[0], a[1]);
+                        ctx.line_to(b[0], b[1]);
+                    }
+                    ctx.stroke();
+                }
+                TimelineItem::Text { at, text, role } => {
+                    ctx.set_fill_style_str(theme.color(role));
+                    let _ = ctx.fill_text(&text, at[0].into(), at[1].into());
+                }
+                TimelineItem::Key {
+                    at,
+                    shape,
+                    size,
+                    role,
+                } => {
+                    let (x, y, s) = (f64::from(at[0]), f64::from(at[1]), f64::from(size));
+                    ctx.begin_path();
+                    match shape {
+                        KeyShape::Diamond => {
+                            ctx.move_to(x, y - s);
+                            ctx.line_to(x + s, y);
+                            ctx.line_to(x, y + s);
+                            ctx.line_to(x - s, y);
+                            ctx.close_path();
+                        }
+                        KeyShape::Square => {
+                            let h = s * 0.8;
+                            ctx.rect(x - h, y - h, 2.0 * h, 2.0 * h);
+                        }
+                        KeyShape::Circle => {
+                            let _ = ctx.arc(x, y, s * 0.85, 0.0, std::f64::consts::TAU);
+                        }
+                    }
+                    ctx.set_fill_style_str(theme.color(role));
+                    ctx.fill();
+                    ctx.set_stroke_style_str(theme.color(TimelineRole::Background));
+                    ctx.stroke();
                 }
             }
         }

@@ -8,10 +8,12 @@
 //! its position. The renderer multiplies screen coordinates by the device
 //! pixel ratio.
 
+pub mod animate;
 mod draw;
 mod guides;
 mod pen;
 pub mod rulers;
+pub mod timeline;
 
 use std::collections::HashSet;
 
@@ -201,9 +203,13 @@ impl CursorHint {
 #[derive(Clone, Debug)]
 struct Grab {
     node: NodeKey,
+    /// As shown: base values, or values at the playhead in Animate mode.
     data: NodeData,
     /// The parent's inverse linear map (canvas → parent space).
     parent_inverse: Mat2D,
+    /// Resize by scale, whatever the geometry (Animate mode: `w`, `h` and
+    /// contours are not animatable).
+    scale_only: bool,
 }
 
 /// A node of a multi-selection being resized or rotated.
@@ -349,6 +355,10 @@ pub struct Workspace {
     changes: ChangeSet,
     view_changed: bool,
     status: Option<String>,
+    /// Design/Animate mode, the chosen animation, playhead and playback.
+    pub(crate) anim: animate::AnimateState,
+    /// The timeline's view and drag.
+    pub(crate) timeline: timeline::TimelineState,
 }
 
 impl Workspace {
@@ -378,6 +388,8 @@ impl Workspace {
             changes: ChangeSet::default(),
             view_changed: true,
             status: None,
+            anim: animate::AnimateState::default(),
+            timeline: timeline::TimelineState::default(),
         }
     }
 
@@ -399,8 +411,13 @@ impl Workspace {
     }
 
     /// Switches tools; ends a drag, the pen's contour and path editing.
+    /// Drawing tools are refused in Animate mode.
     pub fn set_tool(&mut self, tool: Tool) {
         self.end_gestures();
+        if self.anim.on && !matches!(tool, Tool::Select | Tool::Hand) {
+            self.say("Switch to Design mode to draw.");
+            return;
+        }
         self.tool = tool;
         self.pen = None;
         self.edit_path = None;
@@ -456,6 +473,10 @@ impl Workspace {
         if changes.is_empty() {
             return;
         }
+        let refresh_animate = changes.selection
+            || changes.document
+            || !changes.animations.is_empty()
+            || changes.artboard_list;
         if changes.selection {
             let selection = self.editor.selection();
             let active = selection
@@ -488,7 +509,15 @@ impl Workspace {
             }
         }
         self.needs_render = true;
+        self.timeline.dirty = true;
+        if refresh_animate || !changes.nodes.is_empty() || !changes.structure.is_empty() {
+            // Rows show layer names and follow the layer tree.
+            self.changes.timeline = true;
+        }
         self.changes.merge(changes);
+        if refresh_animate {
+            self.sync_animate();
+        }
     }
 
     /// The view changed in a way the workspace cannot see (tool, Space key):
@@ -718,6 +747,22 @@ impl Workspace {
         }
         self.end_gestures();
         let pos = p.pos();
+        if self.anim.on {
+            // No path editing in Animate mode; a double click selects one
+            // level deeper.
+            if let Some(leaf) = self.hit_leaf(pos) {
+                let doc = self.editor.doc();
+                let chain: Vec<NodeKey> =
+                    std::iter::successors(Some(leaf), |&k| doc.node(k).and_then(|n| n.parent))
+                        .collect();
+                if let [current] = self.editor.selection().nodes[..] {
+                    if let Some(i) = chain.iter().position(|&k| k == current).filter(|&i| i > 0) {
+                        self.editor.select(Selection::nodes(vec![chain[i - 1]]));
+                    }
+                }
+            }
+            return;
+        }
         if let Some(node) = self.edit_path {
             if let Some(v) = self.vertex_at(node, pos) {
                 self.toggle_smooth(node, v);
@@ -796,6 +841,10 @@ impl Workspace {
         }
         if let [node] = self.editor.selection().nodes[..] {
             if self.is_path(Some(node)) && !self.locked(node) {
+                if self.anim.on {
+                    self.say("Switch to Design mode to edit points.");
+                    return;
+                }
                 self.edit_path = Some(node);
                 self.mark_view_changed();
             }
@@ -805,6 +854,9 @@ impl Workspace {
     /// Escape: cancels a drag; else ends the pen's contour, leaves the pen,
     /// or leaves path editing; else selects the parent (or nothing).
     pub fn escape(&mut self) {
+        if self.cancel_timeline_drag() {
+            return;
+        }
         if let Some(drag) = self.drag.take() {
             if drag.is_gesture() {
                 self.editor.cancel();
@@ -1075,7 +1127,7 @@ impl Workspace {
                     target = self.snap_handle(snap, &matrix, handle, pos, &mut marks);
                 }
                 let (x, y) = to_local.transform_point(target[0], target[1]);
-                let data = resized(&grab.data, &bounds, handle, [x, y], p.shift);
+                let data = resized(&grab, &bounds, handle, [x, y], p.shift);
                 let result = self.editor.update(|tx| tx.set_node(grab.node, data));
                 self.report(result);
                 Drag::Resize {
@@ -1271,8 +1323,10 @@ impl Workspace {
         self.resume_pen();
     }
 
-    /// Cancels a drag or a panel gesture in progress.
+    /// Cancels a drag or a panel gesture in progress, and pauses playback.
     fn cancel_gestures(&mut self) {
+        self.pause();
+        self.cancel_timeline_drag();
         if let Some(drag) = self.drag.take() {
             if drag.is_gesture() {
                 self.editor.cancel();
@@ -1286,8 +1340,10 @@ impl Workspace {
     }
 
     /// Commits a drag or a panel gesture in progress, so another edit can
-    /// start.
+    /// start, and pauses playback.
     pub(crate) fn end_gestures(&mut self) {
+        self.pause();
+        self.finish_timeline_drag();
         if let Some(drag) = self.drag.take() {
             self.finish(drag);
         }
@@ -1343,7 +1399,10 @@ impl Workspace {
     pub fn delete_selection(&mut self) {
         self.cancel_gestures();
         let selection = self.editor.selection().clone();
-        let result = if let (Some(node), false) = (self.edit_path, selection.vertices.is_empty()) {
+        let result = if !selection.keys.is_empty() {
+            self.editor
+                .apply("Delete keys", |tx| tx.delete_keys(&selection.keys))
+        } else if let (Some(node), false) = (self.edit_path, selection.vertices.is_empty()) {
             self.editor.apply("Delete points", |tx| {
                 tx.delete_vertices(node, &selection.vertices)
             })
@@ -1365,6 +1424,7 @@ impl Workspace {
         if self.drag.is_some() {
             return;
         }
+        self.pause();
         if let Some(node) = self.edit_path {
             let refs = self.editor.selection().vertices.clone();
             if !refs.is_empty() {
@@ -1733,8 +1793,9 @@ impl Workspace {
                 };
                 Some(Grab {
                     node: n,
-                    data: node.data.clone(),
+                    data: self.editor.shown_data(n),
                     parent_inverse: linear.invert()?,
+                    scale_only: self.anim.on,
                 })
             })
             .collect()
@@ -2063,18 +2124,25 @@ fn box_factors(b: &Rect, handle: usize, q: [f32; 2], keep_aspect: bool) -> (f32,
 
 /// `data` resized by dragging `handle` of its geometry box `b` to `q`
 /// (geometry space), keeping the opposite handle fixed.
-fn resized(data: &NodeData, b: &Rect, handle: usize, q: [f32; 2], keep_aspect: bool) -> NodeData {
+fn resized(grab: &Grab, b: &Rect, handle: usize, q: [f32; 2], keep_aspect: bool) -> NodeData {
     let (sx, sy, a) = box_factors(b, handle, q, keep_aspect);
-    scaled_about(data, b, a, sx, sy)
+    scaled_about(grab, b, a, sx, sy)
 }
 
-/// `data` scaled by `(sx, sy)` about `a`, in its geometry space (`b` is its
-/// geometry box).
-fn scaled_about(data: &NodeData, b: &Rect, a: [f32; 2], sx: f32, sy: f32) -> NodeData {
+/// The grabbed data scaled by `(sx, sy)` about `a`, in its geometry space
+/// (`b` is its geometry box).
+fn scaled_about(grab: &Grab, b: &Rect, a: [f32; 2], sx: f32, sy: f32) -> NodeData {
     let scale_about = |p: [f32; 2]| [a[0] + (p[0] - a[0]) * sx, a[1] + (p[1] - a[1]) * sy];
+    let data = &grab.data;
     let mut out = data.clone();
     let t = data.transform;
-    match &mut out.geometry {
+    let mut scale = Geometry::Group;
+    let geometry = if grab.scale_only {
+        &mut scale
+    } else {
+        &mut out.geometry
+    };
+    match geometry {
         Geometry::Rect { w, h: height, .. } | Geometry::Ellipse { w, h: height } => {
             *w = (*w * sx).abs();
             *height = (*height * sy).abs();
@@ -2154,7 +2222,7 @@ fn box_scaled(item: &BoxItem, anchor: [f32; 2], sx: f32, sy: f32) -> NodeData {
         )
     };
     let (local, center) = box_center(item);
-    let data = scaled_about(&item.grab.data, &item.local_box, local, lx, ly);
+    let data = scaled_about(&item.grab, &item.local_box, local, lx, ly);
     let target = [
         anchor[0] + (center[0] - anchor[0]) * sx,
         anchor[1] + (center[1] - anchor[1]) * sy,

@@ -111,9 +111,34 @@ impl Projection {
         self.instance.seek(time);
     }
 
+    /// Starts playback of the shown animation from the current time.
+    pub fn play(&mut self) {
+        self.instance.play();
+    }
+
+    pub fn pause(&mut self) {
+        self.instance.pause();
+    }
+
+    pub fn is_playing(&self) -> bool {
+        self.instance.is_playing()
+    }
+
+    /// Advances playback (the runtime's own `advance`, with its loop modes).
+    pub fn advance(&mut self, dt: f32) -> Option<core::PlaybackEvent> {
+        let event = self.instance.advance(dt);
+        self.time = self.instance.time();
+        event
+    }
+
     /// Brings the projection up to date with `changes`.
     pub fn sync(&mut self, doc: &Document, changes: &ChangeSet) -> Result<Update, LoadError> {
-        if self.needs_rebuild(doc, changes) {
+        let animations_changed = changes.animations.iter().any(|&a| {
+            doc.animations
+                .get(a)
+                .is_some_and(|a| a.artboard == self.artboard)
+        });
+        if self.needs_rebuild(doc, changes) || (animations_changed && !self.patch_animations(doc)) {
             let (instance, order) = build_instance(doc, self.artboard)?;
             self.instance = instance;
             self.index = index_of(&order);
@@ -124,7 +149,7 @@ impl Projection {
             return Ok(Update::Rebuilt);
         }
 
-        let mut patched = false;
+        let mut patched = animations_changed;
         for &key in &changes.values {
             let Some(&id) = self.index.get(&key) else {
                 continue;
@@ -141,8 +166,109 @@ impl Projection {
         if !patched {
             return Ok(Update::Unchanged);
         }
-        self.instance.refresh();
+        if animations_changed {
+            // Re-applies the animation (whose duration may have changed) at
+            // the projection's time.
+            self.show(doc);
+        } else {
+            self.instance.refresh();
+        }
         Ok(Update::Patched)
+    }
+
+    /// Writes the document's animations into the template when every
+    /// animation still has the same tracks (targets, in order): keys, eases
+    /// and animation data change in place, and the curve table is rebuilt
+    /// as the loader builds it. False when a rebuild is needed (tracks added
+    /// or removed, animations added or removed, or a track the loader would
+    /// refuse).
+    fn patch_animations(&mut self, doc: &Document) -> bool {
+        let list = &doc.artboards[self.artboard].animations;
+        let projected = |a: AnimationKey| {
+            doc.animations[a]
+                .tracks
+                .iter()
+                .filter(|t| self.index.contains_key(&t.node))
+        };
+        let template = self.instance.artboard();
+        if list.len() != template.animations.len() {
+            return false;
+        }
+        for (&a, compiled) in list.iter().zip(&template.animations) {
+            if projected(a).count() != compiled.tracks.len() {
+                return false;
+            }
+            for (track, c) in projected(a).zip(&compiled.tracks) {
+                let id = self.index[&track.node];
+                if target_of(template, id, track.prop) != Some(c.target)
+                    || track
+                        .keys
+                        .iter()
+                        .any(|k| matches!(k.v, KeyValue::Color(_)) != track.prop.is_color())
+                {
+                    return false;
+                }
+            }
+        }
+
+        let tracks: Vec<Vec<&Track>> = list.iter().map(|&a| projected(a).collect()).collect();
+        let core::Artboard {
+            animations, curves, ..
+        } = self.instance.artboard_mut();
+        curves.clear();
+        for ((&a, compiled), tracks) in list.iter().zip(animations.iter_mut()).zip(tracks) {
+            let data = &doc.animations[a].data;
+            compiled.id.clone_from(&data.id);
+            compiled.name.clone_from(&data.name);
+            compiled.duration = data.duration;
+            compiled.loop_mode = data.loop_mode;
+            for (track, c) in tracks.into_iter().zip(&mut compiled.tracks) {
+                c.times = track.keys.iter().map(|k| k.t).collect();
+                c.values = if track.prop.is_color() {
+                    core::TrackValues::Color(
+                        track
+                            .keys
+                            .iter()
+                            .map(|k| match k.v {
+                                KeyValue::Color(c) => c.to_color(),
+                                KeyValue::Number(_) => unreachable!("checked above"),
+                            })
+                            .collect(),
+                    )
+                } else {
+                    core::TrackValues::Number(
+                        track
+                            .keys
+                            .iter()
+                            .map(|k| match k.v {
+                                KeyValue::Number(n) => n,
+                                KeyValue::Color(_) => unreachable!("checked above"),
+                            })
+                            .collect(),
+                    )
+                };
+                c.eases = track
+                    .keys
+                    .iter()
+                    .map(|k| match k.ease {
+                        Ease::Linear => core::Ease::Linear,
+                        Ease::Hold => core::Ease::Hold,
+                        // Deduplicated in key order, as the loader does.
+                        Ease::Cubic(p @ [x1, y1, x2, y2]) => {
+                            let index = curves
+                                .iter()
+                                .position(|c| c.control_points() == p)
+                                .unwrap_or_else(|| {
+                                    curves.push(core::CubicBezier::new(x1, y1, x2, y2));
+                                    curves.len() - 1
+                                });
+                            core::Ease::Cubic(index as u32)
+                        }
+                    })
+                    .collect();
+            }
+        }
+        true
     }
 
     fn needs_rebuild(&self, doc: &Document, changes: &ChangeSet) -> bool {
@@ -161,11 +287,7 @@ impl Projection {
                 return true;
             }
         }
-        changes.animations.iter().any(|&a| {
-            doc.animations
-                .get(a)
-                .is_some_and(|a| a.artboard == self.artboard)
-        })
+        false
     }
 
     /// Applies the animation and time to a fresh or updated instance. An
@@ -182,6 +304,46 @@ impl Projection {
         }
         self.instance.set_animation(index.unwrap_or(usize::MAX));
         self.instance.seek(self.time);
+    }
+}
+
+/// What a track of `prop` on node `id` animates in the template, resolved
+/// as the loader resolves property paths. `None` where the loader refuses.
+fn target_of(template: &core::Artboard, id: NodeId, prop: PropPath) -> Option<core::Target> {
+    use core::Target;
+    let node = |p| Some(Target::Node(id, p));
+    let range = template.nodes.paints[id.index()];
+    let slot = |p: PaintRef| match p {
+        PaintRef::Fill(i) => range.fills().nth(i as usize),
+        PaintRef::Stroke(i) => range.strokes().nth(i as usize),
+    };
+    let stops = |p: PaintRef| match template.paints[slot(p)?].kind {
+        core::PaintKind::Solid(_) => None,
+        core::PaintKind::Linear { stops, .. } | core::PaintKind::Radial { stops, .. } => {
+            Some(stops)
+        }
+    };
+    let stop = |p: PaintRef, s: u32| {
+        let stops = stops(p)?;
+        (s < stops.len).then_some(stops.start + s)
+    };
+    match prop {
+        PropPath::X => node(NodeProp::X),
+        PropPath::Y => node(NodeProp::Y),
+        PropPath::Rotation => node(NodeProp::Rotation),
+        PropPath::ScaleX => node(NodeProp::ScaleX),
+        PropPath::ScaleY => node(NodeProp::ScaleY),
+        PropPath::OriginX => node(NodeProp::OriginX),
+        PropPath::OriginY => node(NodeProp::OriginY),
+        PropPath::Opacity => node(NodeProp::Opacity),
+        PropPath::Color(p) => {
+            let slot = slot(p)?;
+            matches!(template.paints[slot].kind, core::PaintKind::Solid(_))
+                .then_some(Target::PaintColor(slot as u32))
+        }
+        PropPath::StrokeWidth(i) => Some(Target::StrokeWidth(slot(PaintRef::Stroke(i))? as u32)),
+        PropPath::StopColor(p, s) => Some(Target::StopColor(stop(p, s)?)),
+        PropPath::StopOffset(p, s) => Some(Target::StopOffset(stop(p, s)?)),
     }
 }
 

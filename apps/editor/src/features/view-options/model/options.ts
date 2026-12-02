@@ -1,5 +1,6 @@
 // View options kept per browser (a viewer convenience, not project data):
-// snapping switches and rulers. Applied to the engine whenever they change.
+// snapping switches, rulers and the Canvas2D preview. Applied to the engine
+// whenever they change.
 import { useEffect, useSyncExternalStore } from "react";
 
 import { useEngine } from "@/shared/engine";
@@ -11,10 +12,17 @@ export interface ViewOptions {
   /** Snap to objects, artboards and guides. */
   snapObjects: boolean;
   rulers: boolean;
+  /** The active artboard drawn with Canvas2D, the runtime's default backend. */
+  preview: boolean;
 }
 
 const KEY = "animate.viewOptions";
-const DEFAULTS: ViewOptions = { snapPixels: true, snapObjects: true, rulers: true };
+const DEFAULTS: ViewOptions = {
+  snapPixels: true,
+  snapObjects: true,
+  rulers: true,
+  preview: false,
+};
 
 function load(): ViewOptions {
   try {

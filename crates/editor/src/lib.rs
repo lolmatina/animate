@@ -19,6 +19,7 @@ mod editor;
 pub mod geom;
 pub mod io;
 pub mod json;
+pub mod keying;
 pub mod model;
 pub mod ops;
 pub mod path;
@@ -29,10 +30,13 @@ pub mod workspace;
 
 pub use changes::ChangeSet;
 pub use editor::{EditError, Editor, HISTORY_LIMIT, Selection, Tx};
+pub use keying::{EditMode, animatable_props, prop_value, set_prop_value};
 pub use model::*;
 pub use projection::{Projection, Update};
 pub use snap::SnapSettings;
 pub use workspace::{
     Camera, CursorHint, OverlayItem, Pointer, Tool, Workspace,
+    animate::DEFAULT_FPS,
     rulers::{RULER_SIZE, RulerItem, RulerRole},
+    timeline::{KeyShape, ROW_HEIGHT, TIMELINE_RULER, TimelineItem, TimelineRole, TimelineRow},
 };

@@ -44,9 +44,13 @@ export async function loadEngine(json: string): Promise<Engine> {
     const canvas = document.createElement("canvas");
     shared = new Engine(new EditorApp(canvas, json), canvas);
     shared.app.set_ruler_canvases(shared.rulers.top, shared.rulers.left);
+    shared.app.set_timeline_canvas(shared.timeline);
   }
   return shared;
 }
+
+/** Longest step playback takes at once (a background tab, a debugger). */
+const MAX_STEP = 0.25;
 
 /** Ruler thickness in CSS px (`RULER_SIZE` in crates/editor). */
 export const RULER_SIZE = 20;
@@ -54,12 +58,17 @@ export const RULER_SIZE = 20;
 export class Engine {
   readonly store = new ChangeStore();
   private frameRequest = 0;
+  /** The rAF timestamp of the last played frame (0: not playing). */
+  private lastPlayed = 0;
+  private frameListeners = new Set<() => void>();
   /** The ruler strips the viewport mounts over the canvas edges. */
   readonly rulers = {
     top: document.createElement("canvas"),
     left: document.createElement("canvas"),
     shown: false,
   };
+  /** The timeline's key lanes, mounted by the timeline widget. */
+  readonly timeline = document.createElement("canvas");
 
   constructor(
     readonly app: EditorApp,
@@ -67,18 +76,41 @@ export class Engine {
     readonly canvas: HTMLCanvasElement,
   ) {}
 
-  /** Asks for a frame (draw if needed, publish changes). */
+  /** Asks for a frame (advance playback, draw if needed, publish changes). */
   invalidate() {
-    this.frameRequest ||= requestAnimationFrame(() => {
+    this.frameRequest ||= requestAnimationFrame((now) => {
       this.frameRequest = 0;
-      this.frame();
+      const dt = this.lastPlayed ? Math.min((now - this.lastPlayed) / 1000, MAX_STEP) : 0;
+      const playing = this.step(dt);
+      // While playing, every frame asks for the next one.
+      this.lastPlayed = playing ? now : 0;
+      if (playing) this.invalidate();
     });
   }
 
   /** Draws now if anything changed, then publishes the changes. */
   frame() {
-    this.app.frame();
+    this.step(0);
+  }
+
+  /** Advances playback by `dt`, draws, publishes. Returns whether playing. */
+  private step(dt: number): boolean {
+    const playing = this.app.frame(dt);
     this.flush();
+    for (const l of [...this.frameListeners]) l();
+    return playing;
+  }
+
+  /**
+   * Calls `listener` after every frame (including played frames, which
+   * publish no changes): for displays that follow the playhead without
+   * React renders.
+   */
+  onFrame(listener: () => void): () => void {
+    this.frameListeners.add(listener);
+    return () => {
+      this.frameListeners.delete(listener);
+    };
   }
 
   /** Publishes the changes since the last flush. */

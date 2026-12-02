@@ -9,14 +9,12 @@ use std::collections::HashSet;
 
 use crate::{
     editor::{EditError, Tx, invalid},
+    keying::{EditMode, SAME_TIME},
     model::*,
     ops::Op,
 };
 
 type Result<T, E = EditError> = std::result::Result<T, E>;
-
-/// Two keys closer than this in time are the same key.
-const SAME_TIME: f32 = 1e-6;
 
 impl Tx<'_> {
     pub fn new_key_id(&mut self) -> KeyId {
@@ -26,6 +24,7 @@ impl Tx<'_> {
     /// Adds an artboard at the end of the list. An empty or taken ID is
     /// replaced with a free one.
     pub fn add_artboard(&mut self, mut data: ArtboardData) -> Result<ArtboardKey> {
+        self.design_only("add artboards")?;
         if data.id.is_empty() || self.doc.artboards().any(|(_, a)| a.data.id == data.id) {
             data.id = self.doc.unused_artboard_id();
         }
@@ -49,6 +48,10 @@ impl Tx<'_> {
         if current.data == data {
             return Ok(());
         }
+        let c = &current.data;
+        if c.width != data.width || c.height != data.height || c.background != data.background {
+            self.design_only("change an artboard's size or background")?;
+        }
         if self
             .doc
             .artboards()
@@ -66,6 +69,7 @@ impl Tx<'_> {
 
     /// Removes an artboard with its nodes and animations.
     pub fn delete_artboard(&mut self, artboard: ArtboardKey) -> Result<()> {
+        self.design_only("delete artboards")?;
         self.live_artboard(artboard)?;
         self.push(Op::DetachArtboard { artboard });
         Ok(())
@@ -81,6 +85,7 @@ impl Tx<'_> {
         index: usize,
         mut data: NodeData,
     ) -> Result<NodeKey> {
+        self.design_only("add layers")?;
         self.live_artboard(artboard)?;
         if let Some(p) = parent {
             self.check_parent(artboard, p)?;
@@ -105,7 +110,20 @@ impl Tx<'_> {
         Ok(key)
     }
 
+    /// Sets a node's data: its base values in Design mode; in Animate mode,
+    /// keys at the playhead for changed animatable properties (see
+    /// [`crate::keying`]).
     pub fn set_node(&mut self, node: NodeKey, data: NodeData) -> Result<()> {
+        match self.mode {
+            EditMode::Design => self.set_node_base(node, data),
+            EditMode::Animate { animation, time } => {
+                self.set_node_keyed(animation, time, node, data)
+            }
+        }
+    }
+
+    /// Sets a node's base data, whatever the mode.
+    pub(crate) fn set_node_base(&mut self, node: NodeKey, data: NodeData) -> Result<()> {
         let current = self.live_node(node)?;
         if current.data == data {
             return Ok(());
@@ -128,6 +146,7 @@ impl Tx<'_> {
     /// Removes nodes with their subtrees and every track that animates
     /// them. Nodes inside another removed node's subtree are covered by it.
     pub fn delete_nodes(&mut self, nodes: &[NodeKey]) -> Result<()> {
+        self.design_only("delete layers")?;
         for &node in nodes {
             self.live_node(node)?;
         }
@@ -171,6 +190,7 @@ impl Tx<'_> {
         parent: Option<NodeKey>,
         index: usize,
     ) -> Result<()> {
+        self.design_only("reorder layers")?;
         let artboard = self.live_node(node)?.artboard;
         if let Some(p) = parent {
             self.check_parent(artboard, p)?;

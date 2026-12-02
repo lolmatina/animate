@@ -26,6 +26,7 @@
   --ring: oklch(0.708 0 0);
   --canvas: oklch(0.93 0 0);
   --selection: #388bfd;
+  --playhead: #f24822;
 }
 
 .dark {
@@ -75,6 +76,7 @@
   --color-ring: var(--ring);
   --color-canvas: var(--canvas);
   --color-selection: var(--selection);
+  --color-playhead: var(--playhead);
 }
 
 @layer base {

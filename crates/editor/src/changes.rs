@@ -35,6 +35,13 @@ pub struct ChangeSet {
     pub history: bool,
     /// The document changed.
     pub document: bool,
+    /// The playhead was set (scrub, step, seek, pause, end of playback) or
+    /// playback started or stopped. Not set for every played frame.
+    pub time: bool,
+    /// Design/Animate mode or the chosen animation changed.
+    pub mode: bool,
+    /// The timeline's rows or view changed (workspace state).
+    pub timeline: bool,
 }
 
 impl ChangeSet {
@@ -54,5 +61,8 @@ impl ChangeSet {
         self.selection |= other.selection;
         self.history |= other.history;
         self.document |= other.document;
+        self.time |= other.time;
+        self.mode |= other.mode;
+        self.timeline |= other.timeline;
     }
 }

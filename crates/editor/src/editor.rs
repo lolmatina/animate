@@ -11,6 +11,7 @@ use animate_core::LoadError;
 use crate::{
     changes::ChangeSet,
     io::{self, Mode},
+    keying::EditMode,
     model::*,
     ops::Op,
     projection::Projection,
@@ -134,6 +135,8 @@ pub struct Tx<'a> {
     changes: ChangeSet,
     /// The selection after the edit; commands set it.
     pub selection: Selection,
+    /// Design (base values) or Animate (keys at the playhead).
+    pub(crate) mode: EditMode,
 }
 
 impl Tx<'_> {
@@ -195,6 +198,7 @@ pub struct Editor {
     projections: HashMap<ArtboardKey, Projection>,
     /// Changes not yet taken by the host.
     changes: ChangeSet,
+    mode: EditMode,
 }
 
 impl Default for Editor {
@@ -220,6 +224,7 @@ impl Editor {
             saved: Some(0),
             projections: HashMap::new(),
             changes: ChangeSet::default(),
+            mode: EditMode::Design,
         };
         let opened = ChangeSet {
             artboard_list: true,
@@ -263,6 +268,22 @@ impl Editor {
         if let Some(p) = self.projections.get_mut(&artboard) {
             p.set_animation(&self.doc, animation, time);
         }
+    }
+
+    /// What edits do: change base values, or key an animation at a time.
+    /// Not an edit; the workspace keeps it in step with what it shows.
+    pub fn set_mode(&mut self, mode: EditMode) {
+        self.mode = mode;
+    }
+
+    pub fn mode(&self) -> EditMode {
+        self.mode
+    }
+
+    /// A node's data as the current mode shows it (values at the playhead
+    /// in Animate mode).
+    pub fn shown_data(&self, node: NodeKey) -> NodeData {
+        self.doc.shown_in(node, self.mode)
     }
 
     /// Everything that changed since the last call.
@@ -476,6 +497,7 @@ impl Editor {
             backward: Vec::new(),
             changes: pending,
             selection,
+            mode: self.mode,
         };
         let result = edit(&mut tx);
         let Tx {

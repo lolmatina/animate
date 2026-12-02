@@ -1,9 +1,11 @@
 import { Circle, Hand, Maximize, Minus, MousePointer2, PenTool, Plus, Square } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { useAnimate } from "@/entities/animation";
 import { useView } from "@/entities/project";
 import { ObjectMenu } from "@/features/edit-structure";
 import { ProjectNameField } from "@/features/manage-projects";
+import { ModeSwitch } from "@/features/switch-mode";
 import { UndoRedoButtons } from "@/features/undo-redo";
 import { ViewMenu } from "@/features/view-options";
 import { useEngine, type Tool } from "@/shared/engine";
@@ -57,6 +59,7 @@ export interface ToolbarProject {
 export function Toolbar({ project }: { project: ToolbarProject }) {
   const engine = useEngine();
   const view = useView();
+  const animate = useAnimate();
   return (
     <header className="relative flex h-11 shrink-0 items-center gap-2 border-b px-2">
       <FileMenu projectId={project.id} projectName={project.name} />
@@ -70,18 +73,26 @@ export function Toolbar({ project }: { project: ToolbarProject }) {
         aria-label="Tool"
         onValueChange={(tool) => tool && engine.setTool(tool as Tool)}
       >
-        {TOOLS.map(({ tool, label, key, Icon }) => (
-          <Tooltip key={tool}>
-            <TooltipTrigger asChild>
-              <ToggleGroupItem value={tool} aria-label={label}>
-                <Icon />
-              </ToggleGroupItem>
-            </TooltipTrigger>
-            <TooltipContent>
-              {label} ({key})
-            </TooltipContent>
-          </Tooltip>
-        ))}
+        {TOOLS.map(({ tool, label, key, Icon }) => {
+          // Drawing adds layers, which Animate mode does not allow.
+          const drawing = tool !== "select" && tool !== "hand";
+          return (
+            <Tooltip key={tool}>
+              <TooltipTrigger asChild>
+                <ToggleGroupItem
+                  value={tool}
+                  aria-label={label}
+                  disabled={drawing && animate.on}
+                >
+                  <Icon />
+                </ToggleGroupItem>
+              </TooltipTrigger>
+              <TooltipContent>
+                {label} ({key})
+              </TooltipContent>
+            </Tooltip>
+          );
+        })}
       </ToggleGroup>
       <Separator orientation="vertical" className="h-5!" />
       <UndoRedoButtons />
@@ -89,6 +100,8 @@ export function Toolbar({ project }: { project: ToolbarProject }) {
         <ProjectNameField id={project.id} name={project.name} />
       </div>
       <div className="ml-auto flex items-center">
+        <ModeSwitch />
+        <Separator orientation="vertical" className="mx-2 h-5!" />
         <IconButton label="Zoom out (−)" onClick={() => engine.run((a) => a.zoom_by(0.5))}>
           <Minus />
         </IconButton>

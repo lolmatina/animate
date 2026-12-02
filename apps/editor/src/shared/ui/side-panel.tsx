@@ -3,14 +3,18 @@ import { useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode
 import { cn } from "@/shared/lib";
 
 export interface SidePanelProps {
-  /** Which edge of the window the panel sits on; the handle is on the other edge. */
-  side: "left" | "right";
+  /**
+   * Which edge of the window the panel sits on; the handle is on the other
+   * edge. A bottom panel is resized in height.
+   */
+  side: "left" | "right" | "bottom";
   /** Accessible name of the resize handle. */
   label: string;
+  /** Width, or height for a bottom panel. */
   defaultWidth: number;
   minWidth: number;
   maxWidth: number;
-  /** Remembers the width in this browser under this key. */
+  /** Remembers the size in this browser under this key. */
   storageKey?: string;
   className?: string;
   children: ReactNode;
@@ -33,18 +37,19 @@ function stored(key: string | undefined): number | null {
   }
 }
 
-function store(key: string | undefined, width: number) {
+function store(key: string | undefined, size: number) {
   if (!key) return;
   try {
-    localStorage.setItem(key, String(Math.round(width)));
+    localStorage.setItem(key, String(Math.round(size)));
   } catch {
-    // Storage blocked (private mode, policies): the width just isn't kept.
+    // Storage blocked (private mode, policies): the size just isn't kept.
   }
 }
 
 /**
- * A side panel the user resizes by dragging its inner edge (double-click
- * resets). The width is remembered per browser when `storageKey` is set.
+ * A side (or bottom) panel the user resizes by dragging its inner edge
+ * (double-click resets). The size is remembered per browser when
+ * `storageKey` is set.
  */
 export function SidePanel({
   side,
@@ -56,46 +61,49 @@ export function SidePanel({
   className,
   children,
 }: SidePanelProps) {
-  const [width, setWidth] = useState(() =>
+  const [size, setSize] = useState(() =>
     clamp(stored(storageKey) ?? defaultWidth, minWidth, maxWidth),
   );
   const [dragging, setDragging] = useState(false);
-  const drag = useRef<{ x: number; width: number } | null>(null);
-  // Dragging right widens a left panel and narrows a right one.
+  const drag = useRef<{ at: number; size: number } | null>(null);
+  const vertical = side === "bottom";
+  // Dragging right widens a left panel and narrows a right one; dragging
+  // up heightens a bottom panel.
   const sign = side === "left" ? 1 : -1;
+  const coord = (e: PointerEvent) => (vertical ? e.clientY : e.clientX);
 
   const resize = (next: number, persist: boolean) => {
-    const w = clamp(next, minWidth, maxWidth);
-    setWidth(w);
-    if (persist) store(storageKey, w);
-    return w;
+    const s = clamp(next, minWidth, maxWidth);
+    setSize(s);
+    if (persist) store(storageKey, s);
+    return s;
   };
 
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
-    drag.current = { x: e.clientX, width };
+    drag.current = { at: coord(e), size };
     setDragging(true);
   };
   const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
     const d = drag.current;
-    if (d) resize(d.width + sign * (e.clientX - d.x), false);
+    if (d) resize(d.size + sign * (coord(e) - d.at), false);
   };
   const onPointerEnd = (e: PointerEvent<HTMLDivElement>) => {
     const d = drag.current;
     if (!d) return;
     drag.current = null;
     setDragging(false);
-    resize(d.width + sign * (e.clientX - d.x), true);
+    resize(d.size + sign * (coord(e) - d.at), true);
   };
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const step = KEY_STEP * (e.shiftKey ? 4 : 1);
-    const delta =
-      e.key === "ArrowRight" ? step : e.key === "ArrowLeft" ? -step : null;
+    const [plus, minus] = vertical ? ["ArrowDown", "ArrowUp"] : ["ArrowRight", "ArrowLeft"];
+    const delta = e.key === plus ? step : e.key === minus ? -step : null;
     if (delta !== null) {
       e.preventDefault();
-      resize(width + sign * delta, true);
+      resize(size + sign * delta, true);
     } else if (e.key === "Home" || e.key === "End") {
       e.preventDefault();
       resize(e.key === "Home" ? minWidth : maxWidth, true);
@@ -106,17 +114,17 @@ export function SidePanel({
     <div
       className={cn(
         "relative flex shrink-0 flex-col",
-        side === "left" ? "border-r" : "border-l",
+        side === "left" ? "border-r" : side === "right" ? "border-l" : "border-t",
         className,
       )}
-      style={{ width }}
+      style={vertical ? { height: size } : { width: size }}
     >
       {children}
       <div
         role="separator"
-        aria-orientation="vertical"
+        aria-orientation={vertical ? "horizontal" : "vertical"}
         aria-label={label}
-        aria-valuenow={Math.round(width)}
+        aria-valuenow={Math.round(size)}
         aria-valuemin={minWidth}
         aria-valuemax={maxWidth}
         tabIndex={0}
@@ -124,8 +132,12 @@ export function SidePanel({
         className={cn(
           // A 7 px hit area centered on the border, with a 2 px line shown
           // on hover, focus and drag.
-          "group/handle absolute inset-y-0 z-10 w-[7px] cursor-col-resize outline-none",
-          side === "left" ? "-right-1" : "-left-1",
+          "group/handle absolute z-10 outline-none",
+          vertical
+            ? "inset-x-0 -top-1 h-[7px] cursor-row-resize"
+            : "inset-y-0 w-[7px] cursor-col-resize",
+          side === "left" && "-right-1",
+          side === "right" && "-left-1",
         )}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
@@ -136,7 +148,8 @@ export function SidePanel({
       >
         <div
           className={cn(
-            "mx-auto h-full w-0.5 transition-colors delay-100",
+            "transition-colors delay-100",
+            vertical ? "my-auto h-0.5 w-full translate-y-[2.5px]" : "mx-auto h-full w-0.5",
             "group-hover/handle:bg-selection group-focus-visible/handle:bg-selection",
             dragging && "bg-selection delay-0",
           )}

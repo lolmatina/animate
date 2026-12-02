@@ -8,6 +8,12 @@ import type { ChangeSet } from "./contract";
  * - `selection`, `history`, `view`, `document`, `status`
  * - `labels`: artboard labels on the canvas (view or artboards)
  * - `project`: anything saved in the project file (autosave)
+ * - `animate`: mode, shown animation, playhead and playback (not every
+ *   played frame; the time display reads the engine each frame)
+ * - `animations`: any animation's data, tracks or keys
+ * - `timeline`: the timeline's rows (also on selection and time changes)
+ * - `animated`: anything that changes what Animate mode shows for a node
+ *   (time, mode, keys); node queries subscribe to it with `node:<key>`
  */
 export type Topic = string;
 
@@ -60,11 +66,20 @@ export class ChangeStore {
     }
     if (c.document) topics.add("document");
     if (c.status !== null) topics.add("status");
+    const animations = c.animations.length > 0;
+    if (animations) topics.add("animations");
+    if (c.time || c.mode || animations) {
+      topics.add("animate");
+      topics.add("animated");
+      topics.add("timeline");
+    }
+    if (c.timeline || c.selection) topics.add("timeline");
     // The project file holds the document plus the camera, the expansion
     // of layers and the active artboard.
     if (
       c.document ||
       c.view ||
+      c.mode ||
       c.selection ||
       c.artboardList ||
       c.artboards.length > 0 ||

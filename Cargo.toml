@@ -20,7 +20,7 @@ rust-version = "1.85"
 # Internal crates are added here as they gain dependents.
 # Allowed direction: format, core <- geometry <- render, render-canvas2d <- runtime-wasm;
 # editor depends on format (with its `editor` feature), core and geometry, and is
-# never a dependency of the runtime; editor, render <- editor-wasm.
+# never a dependency of the runtime; editor, render, render-canvas2d <- editor-wasm.
 animate-core = { path = "crates/core" }
 animate-editor = { path = "crates/editor" }
 animate-format = { path = "crates/format" }

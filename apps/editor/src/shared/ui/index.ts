@@ -29,6 +29,7 @@ export {
   DropdownMenuTrigger,
 } from "./dropdown-menu";
 export { Input } from "./input";
+export { KeyToggle, type KeyToggleProps } from "./key-toggle";
 export { Label } from "./label";
 export { NumberField, type NumberFieldProps } from "./number-field";
 export { PanelSection } from "./panel-section";

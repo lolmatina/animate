@@ -35,6 +35,7 @@ impl Tx<'_> {
     /// top-most node; its transform is a translation to the center of the
     /// nodes' bounds. Selects the group.
     pub fn group(&mut self, nodes: &[NodeKey]) -> Result<NodeKey> {
+        self.design_only("group layers")?;
         let (artboard, items) = self.top_items(nodes)?;
         if items.iter().any(|&n| self.doc.nodes[n].data.locked) {
             return invalid("locked layers can't be grouped");
@@ -78,6 +79,7 @@ impl Tx<'_> {
     /// Ungroups groups: their children take their place, with the group's
     /// transform and opacity applied. Selects the children.
     pub fn ungroup(&mut self, nodes: &[NodeKey]) -> Result<Vec<NodeKey>> {
+        self.design_only("ungroup layers")?;
         let mut released = Vec::new();
         let mut kept = Vec::new();
         for &node in nodes {
@@ -120,6 +122,7 @@ impl Tx<'_> {
     /// Several nodes: grouped, with the bottom-most as the clip. One shape:
     /// clips its later siblings in place.
     pub fn make_clip(&mut self, nodes: &[NodeKey]) -> Result<()> {
+        self.design_only("make clips")?;
         let (_, items) = self.top_items(nodes)?;
         let bottom = items[0];
         if self.doc.nodes[bottom].data.is_group() {
@@ -136,6 +139,7 @@ impl Tx<'_> {
     /// Turns clipping off for clip shapes, and for the clips that start
     /// selected groups. The selection stays.
     pub fn release_clip(&mut self, nodes: &[NodeKey]) -> Result<()> {
+        self.design_only("release clips")?;
         let mut any = false;
         for &node in nodes {
             let n = self.live_node(node)?;
@@ -181,6 +185,7 @@ impl Tx<'_> {
 
     /// Replaces rects' and ellipses' geometry with the same curves as a path.
     pub fn convert_to_path(&mut self, nodes: &[NodeKey]) -> Result<()> {
+        self.design_only("convert to paths")?;
         let mut any = false;
         for &node in nodes {
             let mut data = self.live_node(node)?.data.clone();
@@ -206,6 +211,7 @@ impl Tx<'_> {
 
     /// Replaces a path's contours.
     pub fn set_contours(&mut self, node: NodeKey, contours: Vec<Contour>) -> Result<()> {
+        self.design_only("edit points")?;
         let mut data = self.live_node(node)?.data.clone();
         let Geometry::Path { contours: c, .. } = &mut data.geometry else {
             return invalid("not a path");
@@ -246,6 +252,7 @@ impl Tx<'_> {
 
     /// Removes path vertices; a path left without vertices is deleted.
     pub fn delete_vertices(&mut self, node: NodeKey, vertices: &[VertexRef]) -> Result<()> {
+        self.design_only("edit points")?;
         let mut contours = self.contours(node)?;
         for r in vertices {
             check_ref(&contours, *r)?;
