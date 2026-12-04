@@ -203,6 +203,46 @@ test("right-click on the canvas opens the selection's menu", async ({ page }) =>
   expect(errors).toEqual([]);
 });
 
+test("copy, paste and delete from the context menus; Alt-drag duplicates", async ({ page }) => {
+  const errors = await open(page);
+  const artboard = await artboardKey(page);
+  const ids = async () =>
+    (await call<{ id: string }[]>(page, "layers", artboard)).map((l) => l.id);
+  expect(await ids()).toEqual(["rect", "ellipse", "path"]);
+
+  // Copy the ellipse from the canvas menu, paste it from the layers
+  // panel's menu on the path: it lands above the path.
+  await page.mouse.click(...(await toPage(page, 150, 60)), { button: "right" });
+  await page.getByTestId("selection-menu").getByRole("menuitem", { name: /^Copy/ }).click();
+  await page.getByRole("treeitem", { name: /Path path/ }).click({ button: "right" });
+  await page.getByTestId("selection-menu").getByRole("menuitem", { name: /^Paste/ }).click();
+  expect(await undoLabel(page)).toBe("Paste");
+  const pasted = await ids();
+  expect(pasted).toHaveLength(4);
+  expect(pasted.slice(0, 3)).toEqual(["rect", "ellipse", "path"]);
+  const copy = pasted[3]!;
+
+  // Delete the copy from its row's menu.
+  await page.getByRole("treeitem", { name: new RegExp(` ${copy}$`) }).click({ button: "right" });
+  await page.getByTestId("selection-menu").getByRole("menuitem", { name: /^Delete/ }).click();
+  expect(await ids()).toEqual(["rect", "ellipse", "path"]);
+
+  // Alt-drag the ellipse down: a copy moves, the original stays.
+  const below = await toPage(page, 150, 180);
+  near(await pixel(page, below), BACKGROUND);
+  await page.keyboard.down("Alt");
+  await drag(page, await toPage(page, 150, 60), below);
+  await page.keyboard.up("Alt");
+  expect(await undoLabel(page)).toBe("Duplicate");
+  expect(await ids()).toHaveLength(4);
+  near(await pixel(page, below), GREEN);
+  near(await pixel(page, await toPage(page, 150, 60)), GREEN);
+  await page.keyboard.press("Control+z");
+  expect(await ids()).toEqual(["rect", "ellipse", "path"]);
+  near(await pixel(page, below), BACKGROUND);
+  expect(errors).toEqual([]);
+});
+
 test("a guide from the ruler", async ({ page }) => {
   const errors = await open(page);
   const box = (await canvas(page).boundingBox())!;

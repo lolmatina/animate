@@ -529,6 +529,40 @@ impl Tx<'_> {
         Ok(())
     }
 
+    /// Sets the value of keys (the key panel). A value of the wrong kind for
+    /// a track (a number for a color, or the reverse) is refused.
+    pub fn set_key_value(&mut self, ids: &[KeyId], v: KeyValue) -> Result<()> {
+        let ids: HashSet<KeyId> = ids.iter().copied().collect();
+        let edits = self.edited_tracks(&ids, |k| k.v = v);
+        for (animation, node, prop, keys) in edits {
+            self.set_track(animation, node, prop, Some(keys))?;
+        }
+        Ok(())
+    }
+
+    /// Moves keys that share a time to `t` (the key panel's frame field),
+    /// on a frame of `fps` when given. Keys at different times are refused.
+    pub fn set_keys_time(&mut self, ids: &[KeyId], t: f32, fps: Option<f32>) -> Result<()> {
+        let wanted: HashSet<KeyId> = ids.iter().copied().collect();
+        let times: Vec<f32> = self
+            .edited_tracks(&wanted, |_| {})
+            .into_iter()
+            .flat_map(|(_, _, _, keys)| keys)
+            .filter(|k| wanted.contains(&k.id))
+            .map(|k| k.t)
+            .collect();
+        let Some(&first) = times.first() else {
+            return invalid("no such key");
+        };
+        if times.iter().any(|&t| (t - first).abs() >= SAME_TIME) {
+            return invalid("The keys are at different times.");
+        }
+        if !t.is_finite() || t < 0.0 {
+            return invalid("key time is out of range");
+        }
+        self.move_keys(ids, t - first, 0.0, fps)
+    }
+
     /// Every track holding one of `ids`, with `f` applied to those keys.
     pub(crate) fn edited_tracks(
         &self,

@@ -180,9 +180,23 @@ struct Transaction {
 /// A gesture's transaction, kept open across updates.
 struct Live {
     label: String,
+    /// The fixed first part (`begin_with`), kept across updates.
+    base: Ops,
     ops: Ops,
     selection_before: Selection,
+    /// The selection after `base`, where each update starts.
+    selection_start: Selection,
     selection_after: Selection,
+}
+
+impl Live {
+    /// `base` then `ops`, as one transaction's ops.
+    fn all_ops(&self) -> Ops {
+        let mut ops = self.base.clone();
+        ops.forward.extend(self.ops.forward.iter().cloned());
+        ops.backward.extend(self.ops.backward.iter().cloned());
+        ops
+    }
 }
 
 pub struct Editor {
@@ -314,7 +328,9 @@ impl Editor {
 
     /// True when the document differs from the last save (or open).
     pub fn is_dirty(&self) -> bool {
-        self.live.as_ref().is_some_and(|l| !l.ops.is_empty())
+        self.live
+            .as_ref()
+            .is_some_and(|l| !l.ops.is_empty() || !l.base.is_empty())
             || self.saved != Some(self.undo.last().map_or(0, |t| t.serial))
     }
 
@@ -381,11 +397,37 @@ impl Editor {
         assert!(self.live.is_none(), "a gesture is in progress");
         self.live = Some(Live {
             label: label.to_owned(),
+            base: Ops::default(),
             ops: Ops::default(),
             selection_before: self.selection.clone(),
+            selection_start: self.selection.clone(),
             selection_after: self.selection.clone(),
         });
         self.changes.history = true;
+    }
+
+    /// Starts a gesture whose first part is `edit`, run once: updates
+    /// replace only what comes after it (Alt-drag: duplicate once, then
+    /// move the copies). On error, no gesture starts.
+    pub fn begin_with<R>(
+        &mut self,
+        label: &str,
+        edit: impl FnOnce(&mut Tx) -> Result<R, EditError>,
+    ) -> Result<R, EditError> {
+        assert!(self.live.is_none(), "a gesture is in progress");
+        let before = self.selection.clone();
+        let (result, base, selection) = self.run(before.clone(), ChangeSet::default(), edit)?;
+        self.set_selection(selection);
+        self.live = Some(Live {
+            label: label.to_owned(),
+            base,
+            ops: Ops::default(),
+            selection_before: before,
+            selection_start: self.selection.clone(),
+            selection_after: self.selection.clone(),
+        });
+        self.changes.history = true;
+        Ok(result)
     }
 
     /// Replaces the gesture's edit: the previous update is undone, then
@@ -398,7 +440,7 @@ impl Editor {
         let mut live = self.live.take().expect("no gesture in progress");
         let mut undone = ChangeSet::default();
         undo_ops(&mut self.doc, &live.ops, &mut undone);
-        match self.run(live.selection_before.clone(), undone, edit) {
+        match self.run(live.selection_start.clone(), undone, edit) {
             Ok((result, ops, selection)) => {
                 live.ops = ops;
                 self.set_selection(selection);
@@ -421,13 +463,14 @@ impl Editor {
     pub fn commit(&mut self) {
         let live = self.live.take().expect("no gesture in progress");
         self.changes.history = true;
-        if live.ops.is_empty() {
+        let ops = live.all_ops();
+        if ops.is_empty() {
             return;
         }
         self.push_history(Transaction {
             label: live.label,
             serial: 0,
-            ops: live.ops,
+            ops,
             selection_before: live.selection_before,
             selection_after: live.selection_after,
         });
@@ -440,7 +483,7 @@ impl Editor {
             history: true,
             ..ChangeSet::default()
         };
-        undo_ops(&mut self.doc, &live.ops, &mut changes);
+        undo_ops(&mut self.doc, &live.all_ops(), &mut changes);
         self.settle(changes);
         self.set_selection(live.selection_before);
     }

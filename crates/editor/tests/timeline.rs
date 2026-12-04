@@ -302,6 +302,121 @@ fn copy_and_paste_across_layers_and_times() {
 }
 
 #[test]
+fn clicking_a_key_selects_its_layer_so_a_paste_goes_back_there() {
+    let mut ws = workspace();
+    let (r, e) = (key(&ws, "r"), key(&ws, "e"));
+    // Another layer is selected when a key of `r` is clicked.
+    ws.editor.select(Selection::nodes(vec![e]));
+    click(&mut ws, at(x_of(1.0), X_ROW));
+    assert_eq!(ws.editor.selection().nodes, [r]);
+    assert_eq!(ws.copy(), Some(("keys", 1)));
+    // Move the playhead (the ruler) and paste: onto `r`, not `e`.
+    click(&mut ws, at(x_of(0.5), 10.0));
+    ws.paste();
+    assert_eq!(times(&ws, "r", PropPath::X), [0.0, 0.5, 1.0]);
+    assert!(
+        ws.editor
+            .doc()
+            .track_keys(animation(&ws), e, PropPath::X)
+            .is_none()
+    );
+    // A click on an empty lane spot keeps the layers.
+    click(&mut ws, at(x_of(0.75), X_ROW));
+    assert!(ws.editor.selection().keys.is_empty());
+    assert_eq!(ws.editor.selection().nodes, [r]);
+}
+
+#[test]
+fn double_click_selects_the_key_and_moves_the_playhead() {
+    let mut ws = workspace();
+    let (r, e) = (key(&ws, "r"), key(&ws, "e"));
+    ws.editor.select(Selection::nodes(vec![e]));
+    assert!(
+        !ws.timeline_double_click(at(x_of(0.5), X_ROW)),
+        "no key there"
+    );
+    assert!(ws.timeline_double_click(at(x_of(1.0), X_ROW)));
+    let x = keys(&ws, "r", PropPath::X);
+    assert_eq!(ws.editor.selection().keys, [x[1].id]);
+    assert_eq!(ws.editor.selection().nodes, [r]);
+    assert!(close(ws.time(), 1.0));
+    assert!(!ws.editor.can_undo(), "not an edit");
+
+    let info: serde_json::Value = serde_json::from_str(&ws.key_info_json()).unwrap();
+    assert_eq!(info["keys"], 1);
+    assert_eq!(info["frame"], 60.0);
+    assert_eq!(info["kind"], "number");
+    assert_eq!(info["value"], 20.0);
+    assert_eq!(info["prop"], "X");
+    assert_eq!(info["path"], "x");
+    assert_eq!(
+        info["layer"],
+        serde_json::json!({ "name": null, "type": "rect", "id": "r" })
+    );
+}
+
+#[test]
+fn the_key_panel_moves_keys_and_sets_values() {
+    let mut ws = workspace();
+    let a = json::key_string(animation(&ws));
+    let x = keys(&ws, "r", PropPath::X);
+    let color = keys(&ws, "r", PropPath::Color(PaintRef::Fill(0)));
+    let id = |k: &Key| json::key_id_string(k.id);
+    let set = |ws: &mut Workspace, body: String| {
+        ws.apply_json(&format!("[{{ \"type\": \"setKeys\", {body} }}]"), None)
+    };
+    // Frame 30 and a new value in one step.
+    set(
+        &mut ws,
+        format!(
+            r#""keys": ["{}"], "animation": "{a}", "frame": 30, "value": 12"#,
+            id(&x[1])
+        ),
+    )
+    .unwrap();
+    let moved = keys(&ws, "r", PropPath::X);
+    assert_eq!((moved[1].t, moved[1].v), (0.5, KeyValue::Number(12.0)));
+    assert_eq!(moved[1].id, x[1].id);
+    assert_eq!(ws.editor.undo_label(), Some("Edit keys"));
+    // A color key takes a hex value; a number is refused.
+    set(
+        &mut ws,
+        format!(
+            r##""keys": ["{}"], "animation": "{a}", "value": "#00FF00""##,
+            id(&color[0])
+        ),
+    )
+    .unwrap();
+    assert_eq!(
+        keys(&ws, "r", PropPath::Color(PaintRef::Fill(0)))[0].v,
+        KeyValue::Color(Rgba8([0, 255, 0, 255]))
+    );
+    assert!(
+        set(
+            &mut ws,
+            format!(
+                r#""keys": ["{}"], "animation": "{a}", "value": 3"#,
+                id(&color[0])
+            ),
+        )
+        .is_err()
+    );
+    // Keys at different times cannot share a frame.
+    let x = keys(&ws, "r", PropPath::X);
+    let err = set(
+        &mut ws,
+        format!(
+            r#""keys": ["{}", "{}"], "animation": "{a}", "frame": 10"#,
+            id(&x[0]),
+            id(&x[1])
+        ),
+    )
+    .unwrap_err();
+    assert_eq!(err.to_string(), "The keys are at different times.");
+    assert_projections_fresh(&ws.editor);
+}
+
+#[test]
 fn right_click_selects_the_key_for_the_menu() {
     let mut ws = workspace();
     let x = keys(&ws, "r", PropPath::X);

@@ -152,6 +152,25 @@ pub enum Command {
     SelectKeys {
         keys: Vec<String>,
     },
+    /// The key panel: moves keys that share a time to `frame` (of the
+    /// animation's fps) and/or sets their value (a number, or a hex color
+    /// for color tracks).
+    SetKeys {
+        keys: Vec<String>,
+        animation: String,
+        #[serde(default)]
+        frame: Option<f32>,
+        #[serde(default)]
+        value: Option<KeyValuePatch>,
+    },
+}
+
+/// A key value from a panel: a number, or a color as hex.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(untagged)]
+pub enum KeyValuePatch {
+    Number(f32),
+    Color(String),
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -190,6 +209,7 @@ impl Command {
             Self::DeleteKeys { .. } => "Delete keys",
             Self::SetEase { .. } => "Change interpolation",
             Self::SelectKeys { .. } => "Select keys",
+            Self::SetKeys { .. } => "Edit keys",
         }
     }
 }
@@ -257,6 +277,40 @@ pub fn ease_presets_json() -> String {
 }
 
 /// The ease of the selected keys, for the interpolation panel.
+/// A selected key with its animation, layer and property.
+type FoundKey = (AnimationKey, NodeKey, PropPath, crate::model::Key);
+
+/// The selected keys, for the inspector's key panel.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct KeyInfo {
+    keys: usize,
+    /// The animation the keys are in (key string), for `setKeys`.
+    animation: Option<String>,
+    /// Their common frame (in the animation's fps); `null` when mixed.
+    frame: Option<f32>,
+    /// `"number"`, `"color"` or `"mixed"` (both kinds).
+    kind: &'static str,
+    /// Their common value (a number, or a hex color); `null` when mixed.
+    value: Option<serde_json::Value>,
+    /// The property, when all keys are on the same one ("X", "Fill color").
+    prop: Option<String>,
+    /// Its path ("x", "opacity", "fills.0.color"), for units.
+    path: Option<String>,
+    /// The layer, when all keys are on the same one.
+    layer: Option<KeyLayer>,
+}
+
+/// A key panel's layer: what the layers panel labels it with.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct KeyLayer {
+    name: Option<String>,
+    #[serde(rename = "type")]
+    kind: &'static str,
+    id: String,
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct KeyEaseInfo {
@@ -582,6 +636,33 @@ pub fn run(tx: &mut Tx, command: &Command) -> Result<()> {
         }
         Command::SelectKeys { keys } => {
             tx.selection.keys = parse_key_ids(keys)?;
+            Ok(())
+        }
+        Command::SetKeys {
+            keys,
+            animation,
+            frame,
+            value,
+        } => {
+            let ids = parse_key_ids(keys)?;
+            if let Some(value) = value {
+                let v = match value {
+                    KeyValuePatch::Number(n) => KeyValue::Number(*n),
+                    KeyValuePatch::Color(hex) => match Rgba8::from_hex(hex) {
+                        Some(c) => KeyValue::Color(c),
+                        None => return invalid(format!("invalid color {hex:?}")),
+                    },
+                };
+                tx.set_key_value(&ids, v)?;
+            }
+            if let Some(frame) = frame {
+                let key: AnimationKey = parse_key(animation)?;
+                let Some(data) = tx.doc().animation(key).map(|a| a.data.clone()) else {
+                    return invalid("no such animation");
+                };
+                let fps = data.fps.unwrap_or(crate::DEFAULT_FPS);
+                tx.set_keys_time(&ids, frame / fps, Some(fps))?;
+            }
             Ok(())
         }
     }
@@ -1245,6 +1326,74 @@ impl Workspace {
                 })
                 .collect(),
             colors,
+        })
+    }
+
+    /// The selected keys' frame, value, property and layer (key panel).
+    pub fn key_info_json(&self) -> String {
+        let selected: std::collections::HashSet<KeyId> =
+            self.editor.selection().keys.iter().copied().collect();
+        let doc = self.editor.doc();
+        let mut found: Vec<FoundKey> = Vec::new();
+        for (_, artboard) in doc.artboards() {
+            for &animation in &artboard.animations {
+                for track in &doc.animations[animation].tracks {
+                    for k in track.keys.iter().filter(|k| selected.contains(&k.id)) {
+                        found.push((animation, track.node, track.prop, *k));
+                    }
+                }
+            }
+        }
+        let common = |f: &dyn Fn(&FoundKey) -> String| {
+            let first = found.first().map(f)?;
+            found.iter().all(|x| f(x) == first).then_some(first)
+        };
+        let animation = found.first().map(|f| f.0);
+        let fps = animation
+            .and_then(|a| doc.animation(a))
+            .and_then(|a| a.data.fps)
+            .unwrap_or(crate::DEFAULT_FPS);
+        let frame = found
+            .first()
+            .map(|f| f.3.t)
+            .filter(|&t| {
+                found
+                    .iter()
+                    .all(|f| (f.3.t - t).abs() < crate::keying::SAME_TIME)
+            })
+            .map(|t| (t * fps * 1000.0).round() / 1000.0);
+        let numbers = found.iter().filter(|f| !f.2.is_color()).count();
+        let value_kind = match (numbers, found.len() - numbers) {
+            (_, 0) => "number",
+            (0, _) => "color",
+            _ => "mixed",
+        };
+        let value = common(&|f| match f.3.v {
+            KeyValue::Number(n) => format!("n{n}"),
+            KeyValue::Color(c) => c.to_hex(),
+        })
+        .and_then(|_| {
+            found.first().map(|f| match f.3.v {
+                KeyValue::Number(n) => serde_json::json!(n),
+                KeyValue::Color(c) => serde_json::json!(c.to_hex()),
+            })
+        });
+        to_json(&KeyInfo {
+            keys: found.len(),
+            animation: animation.map(key_string),
+            frame,
+            kind: value_kind,
+            value,
+            prop: common(&|f| f.2.label()),
+            path: common(&|f| f.2.to_string()),
+            layer: common(&|f| key_string(f.1)).and_then(|_| {
+                let data = &doc.nodes[found.first()?.1].data;
+                Some(KeyLayer {
+                    name: data.name.clone(),
+                    kind: kind(&data.geometry),
+                    id: data.id.clone(),
+                })
+            }),
         })
     }
 

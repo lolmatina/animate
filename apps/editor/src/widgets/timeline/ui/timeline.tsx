@@ -98,6 +98,13 @@ export function Timeline() {
       scrollRows: (dy) => {
         if (list.current) list.current.scrollTop += dy;
       },
+      // Bring the inspector's key panel (shown for the selection) into view.
+      onKeyDoubleClick: () =>
+        requestAnimationFrame(() =>
+          document
+            .querySelector("[data-testid=key-panel]")
+            ?.scrollIntoView({ block: "nearest", behavior: "smooth" }),
+        ),
     });
   }, [engine]);
 

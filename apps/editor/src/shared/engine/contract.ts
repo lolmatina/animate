@@ -127,6 +127,23 @@ export interface EasePreset {
 }
 
 /** The selected keys' ease, for the interpolation panel. */
+/** The selected keys, for the inspector's key panel. */
+export interface KeyInfo {
+  keys: number;
+  /** The animation they are in, for `setKeys`. */
+  animation: string | null;
+  /** Their common frame; null when they are at different times. */
+  frame: number | null;
+  kind: "number" | "color" | "mixed";
+  /** Their common value (a number, or a hex color); null when mixed. */
+  value: number | string | null;
+  /** The property label and path, when they are all on one. */
+  prop: string | null;
+  path: string | null;
+  /** The layer, when they are all on one. */
+  layer: { name: string | null; type: NodeType; id: string } | null;
+}
+
 export interface KeyEase {
   /** Selected keys. */
   keys: number;
@@ -318,4 +335,11 @@ export type Command =
   | { type: "toggleKey"; node: Key; prop: string }
   | { type: "deleteKeys"; keys: string[] }
   | { type: "setEase"; keys: string[]; ease: Ease }
-  | { type: "selectKeys"; keys: string[] };
+  | { type: "selectKeys"; keys: string[] }
+  | {
+      type: "setKeys";
+      keys: string[];
+      animation: string;
+      frame?: number;
+      value?: number | string;
+    };

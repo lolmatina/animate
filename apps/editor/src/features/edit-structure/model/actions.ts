@@ -1,8 +1,16 @@
-// Group, ungroup, clips and convert to path, on the selected layers.
+// Copy, paste, delete, group, ungroup, clips and convert to path, on the
+// selected layers.
 import { useEffect, useMemo } from "react";
 
 import { useSelection } from "@/entities/selection";
-import { useEngine, useTopic, type Command, type Key, type NodeInfo } from "@/shared/engine";
+import {
+  useEngine,
+  useTopic,
+  type Command,
+  type Engine,
+  type Key,
+  type NodeInfo,
+} from "@/shared/engine";
 import { hasMod, isTyping } from "@/shared/lib";
 
 export interface StructureAction {
@@ -24,6 +32,63 @@ const MOD = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator
   ? "⌘"
   : "Ctrl+";
 const ALT = MOD === "⌘" ? "⌥" : "Alt+";
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** Copies the selected layers (with their tracks) and says so. */
+export function copyLayers(engine: Engine) {
+  const n = engine.app.copy_nodes();
+  if (n > 0) engine.store.setStatus(`Copied ${plural(n, "layer", "layers")}`);
+}
+
+/** Copy, paste and delete for the layer and canvas context menus. */
+export function clipboardActions(engine: Engine, nodes: Key[]): StructureAction[] {
+  return [
+    {
+      label: "Copy",
+      shortcut: `${MOD}C`,
+      enabled: nodes.length > 0,
+      run: () => copyLayers(engine),
+    },
+    {
+      label: "Paste",
+      shortcut: `${MOD}V`,
+      enabled: engine.app.can_paste_nodes(),
+      run: () => engine.run((app) => app.paste_nodes()),
+    },
+    {
+      label: "Delete",
+      shortcut: "Del",
+      enabled: nodes.length > 0,
+      run: () => engine.apply([{ type: "deleteNodes", nodes }], "Delete"),
+    },
+  ];
+}
+
+/**
+ * Ctrl/Cmd+C copies the selected keys (Animate mode) or layers; Ctrl/Cmd+V
+ * pastes what was copied last.
+ */
+export function useClipboardShortcuts() {
+  const engine = useEngine();
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (isTyping(e.target) || !hasMod(e) || e.altKey || e.shiftKey) return;
+      if (e.code === "KeyC") {
+        e.preventDefault();
+        const [what, count] = engine.app.copy().split(":");
+        const n = Number(count);
+        if (what === "keys") engine.store.setStatus(`Copied ${plural(n, "key", "keys")}`);
+        if (what === "nodes") engine.store.setStatus(`Copied ${plural(n, "layer", "layers")}`);
+      } else if (e.code === "KeyV") {
+        e.preventDefault();
+        engine.run((app) => app.paste());
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [engine]);
+}
 
 /** The structure commands for the current selection. */
 export function useStructureActions(): StructureActions {

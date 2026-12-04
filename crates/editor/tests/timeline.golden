@@ -1,4 +1,7 @@
 rect 0 0 424 120 background
+rect 0 24 424 24 row-selected
+rect 0 48 424 24 row-selected
+rect 0 72 424 24 row-selected
 rect 412.5 24 11.5 96 past-end
 key 12 36 diamond 4.5 key
 key 412 36 diamond 4.5 key

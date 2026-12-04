@@ -4,8 +4,7 @@ import { Link, useParams } from "react-router";
 import { useAnimate } from "@/entities/animation";
 import { useProjectMeta } from "@/entities/project";
 import { useAutosave } from "@/features/autosave";
-import { useKeyShortcuts } from "@/features/edit-keys";
-import { useStructureShortcuts } from "@/features/edit-structure";
+import { useClipboardShortcuts, useStructureShortcuts } from "@/features/edit-structure";
 import { useExportShortcut } from "@/features/export-runtime";
 import { useProjectFileShortcuts } from "@/features/open-save-project";
 import { usePlaybackShortcuts } from "@/features/playback";
@@ -50,7 +49,7 @@ function Workspace({ id }: { id: string }) {
   useShortcuts();
   useStructureShortcuts();
   usePlaybackShortcuts();
-  useKeyShortcuts();
+  useClipboardShortcuts();
   useApplyViewOptions();
   useProjectFileShortcuts(id, name);
   useExportShortcut(name);

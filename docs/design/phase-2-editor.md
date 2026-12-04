@@ -68,7 +68,7 @@ Hidden nodes are left out of the projection and out of export (section 7.2), so 
 
 - **Design mode** edits base values.
 - **Animate mode** is entered by selecting a timeline. Every change to an animatable property creates or updates the key at the playhead (and creates the track if needed). The canvas shows the animation evaluated at the playhead.
-- In Animate mode, changes to non-animatable properties (`w`, `h`, `r`, contours, structure) are blocked with a hint in the status bar to switch to Design mode. (Proposed: structure edits such as delete, group and reorder are blocked too, so a timeline can't silently lose tracks while you animate. Adopted in milestone 6.)
+- In Animate mode, changes to non-animatable properties (`w`, `h`, `r`, contours, structure) are blocked with a hint in the status bar to switch to Design mode. (Proposed: structure edits such as delete, group and reorder are blocked too, so a timeline can't silently lose tracks while you animate. Adopted in milestone 6.) **Changed after milestone 7 (user request):** copy, paste, delete and Alt-drag duplicate work in both modes; group, ungroup, clips, convert, reorder and drawing stay Design-only ("Copy, paste, delete and duplicate — settled details").
 - Mode, current animation and playhead time are editor state, not document state, and are not undoable.
 
 ## 2. Commands, undo/redo and selection — Agreed: ops with inverses
@@ -522,6 +522,22 @@ Implemented as planned in "Milestone 7 plan" (section 10), with the curve editor
   - a key value drag;
   - the interpolation panel's Back out preset (pixels), a "More" family, a typed X1 and a preview handle drag.
 - `animate.spec.ts` now finds the presets as `menuitemcheckbox`.
+- **Context menus (fix after CI):** Linux opens a context menu on press; a tall menu shifted to fit put an item under the pointer, and the right-click's release selected it (Radix items select on pointer-up). `ContextMenuContent` (`shared/ui`) now ignores right-button releases, so a right-drag-release no longer picks an item.
+
+### Copy, paste, delete and duplicate — settled details
+
+Added after milestone 7 at the user's request.
+
+- **Clipboard** (`animate_editor::clipboard`, in the workspace, not the system clipboard): the selected nodes of the first node's artboard, top-level only, in paint order, each with its subtree and its tracks in every animation of that artboard.
+- **Paste** goes right above the first selected node, in its parent; with no node selected, on top of the selected or active artboard (else the one copied from). The pasted nodes keep their tracks (with new key IDs) in the artboard they were copied from and lose them elsewhere. Taken IDs are replaced as in `add_node`. The pasted nodes become the selection; "Paste" is one undo step.
+- **Delete** in Animate mode removes the nodes with their tracks; undo brings both back.
+- **Modes:** copy, paste, delete and duplicate work in both modes (paste and duplicate insert through `insert_node`, which skips the Design-only check). A pasted node shows its base values plus its tracks at the playhead, as the original does.
+- **Alt-drag** on the canvas (Alt held when the drag passes the threshold) duplicates the dragged nodes, each right above its original, and moves the copies; the originals stay. One undo step, "Duplicate"; Escape undoes all of it. `Editor::begin_with` gives a gesture a fixed first part (the duplicate) that updates do not replay, so the projection is rebuilt once and then patched (tested).
+- **Ctrl/Cmd+C** copies the selected keys in Animate mode when keys are selected, else the selected layers; **Ctrl/Cmd+V** pastes whichever was copied last (keys need Animate mode, with a hint otherwise). The keys menu keeps its own Copy and Paste of keys. One handler (`features/edit-structure`, `useClipboardShortcuts`) replaced the keys-only one.
+- **Selecting keys on the timeline selects their layers** (click, Shift-click, box select, right-click; top-most first). Before, the previous layer stayed selected, and pasting keys copied from one layer went onto that other layer (the paste rule: one source layer, one other selected layer). A click on an empty lane spot clears the keys and keeps the layers. The curve editor is unchanged: it only shows keys of layers already selected, and changing the selection there would change its shown curves.
+- **Double-click on a key** in the lanes (or a layer row's summary) selects it with its layer and moves the playhead to its time; not an undo step. The inspector's **Key section** (above Interpolation, `features/edit-interpolation`) shows the selection's layer and property ("Rectangle rect · X"), its frame (when the keys share one) and its value (a number in the inspector's units, percent for opacity, scale and stop offsets; a hex color for color tracks; "different values" when mixed). Editing them is the `setKeys` command (one undo step, "Edit keys"): `Tx::set_keys_time` moves keys that share a time to a frame (refused otherwise), `Tx::set_key_value` sets values (the wrong kind is refused). The double-click scrolls the section into view; the inspector cannot be hidden, so there is nothing to open.
+- **Menus:** the layers panel and canvas context menu start with Copy, Paste (enabled when something is copied) and Delete, then the structure groups. The Object menu is unchanged.
+- **Tests:** `tests/clipboard.rs` (paste with tracks in both modes, paste into another artboard, delete in Animate mode, Alt-drag in both modes, rebuild once then patch, Escape mid-drag, paste dispatch); the randomized test gained a paste/duplicate step (gestures with updates, cancel) in either mode, and its Animate step now checks that Group is refused. Playwright: `tools.spec.ts` (copy from the canvas menu, paste and delete from the layers menu, Alt-drag with pixels and undo) and `animate.spec.ts` (delete in Animate mode with undo; Ctrl+C/V copies a layer with its track).
 
 ## 9. Open items
 

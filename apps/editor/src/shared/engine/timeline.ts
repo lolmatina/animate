@@ -23,6 +23,8 @@ function flags(e: MouseEvent): number {
 export interface TimelineMountOptions {
   /** Vertical wheel scrolling over the lanes scrolls the track list. */
   scrollRows: (dy: number) => void;
+  /** A key was double-clicked (and is now selected, at the playhead). */
+  onKeyDoubleClick?: () => void;
 }
 
 /** Mounts the lanes canvas in `container`. Returns the unmount function. */
@@ -104,13 +106,24 @@ export function mountTimeline(
     }
   };
 
+  // A double-click on a key selects it, moves the playhead to it and shows
+  // it in the inspector's key panel.
+  const onDoubleClick = (e: MouseEvent) => {
+    const [x, y] = point(e);
+    const hit = engine.run((a) => a.timeline_double_click(x, y, flags(e)));
+    engine.frame();
+    if (hit) options.onKeyDoubleClick?.();
+  };
+
   canvas.addEventListener("pointerdown", onDown);
   canvas.addEventListener("pointermove", onMove);
   canvas.addEventListener("pointerup", onUp);
   canvas.addEventListener("pointercancel", onUp);
   canvas.addEventListener("wheel", onWheel, { passive: false });
   canvas.addEventListener("contextmenu", onContextMenu);
+  canvas.addEventListener("dblclick", onDoubleClick);
   return () => {
+    canvas.removeEventListener("dblclick", onDoubleClick);
     observer.disconnect();
     canvas.removeEventListener("pointerdown", onDown);
     canvas.removeEventListener("pointermove", onMove);

@@ -242,12 +242,7 @@ fn structure_edits_are_refused_in_animate_mode() {
     ws.set_animate(true);
     let before = ws.editor.project_json();
 
-    ws.editor.select(Selection::nodes(vec![e]));
-    ws.delete_selection();
-    assert_eq!(
-        ws.take_status().as_deref(),
-        Some("Switch to Design mode to delete layers.")
-    );
+    // (Delete, copy and paste are allowed: tests/clipboard.rs.)
     let err = ws
         .apply_json(
             &format!(r#"[{{ "type": "group", "nodes": ["{ek}"] }}]"#),

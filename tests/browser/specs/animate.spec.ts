@@ -205,10 +205,11 @@ test("interpolation menu, Design-only edits and leaving Animate mode", async ({ 
   await page.getByTestId("keys-menu").getByRole("menuitemcheckbox", { name: "Hold" }).click();
   expect(await rectKeys(page)).toEqual([[0, 50, '"hold"'], [0.5, 150]]);
 
-  // Deleting a layer is refused in Animate mode, with the reason.
+  // Deleting a layer works in Animate mode too; undo brings it back.
   await page.mouse.click(...(await toPage(page, 250, 70)));
   await page.keyboard.press("Delete");
-  await expect(page.getByText("Switch to Design mode to delete layers.")).toBeVisible();
+  await expect(page.getByRole("treeitem", { name: /Path path/ })).toHaveCount(0);
+  await page.keyboard.press("Control+z");
   await expect(page.getByRole("treeitem", { name: /Path path/ })).toBeVisible();
 
   // Design mode: no timeline, base values (the rect at 50 at any time).
@@ -216,6 +217,82 @@ test("interpolation menu, Design-only edits and leaving Animate mode", async ({ 
   await expect(page.getByTestId("timeline")).toHaveCount(0);
   near(await pixel(page, await toPage(page, 50, 60)), RED);
   expect((await call<Animate>(page, "animate_state")).on).toBe(false);
+  expect(errors).toEqual([]);
+});
+
+test("Ctrl+C and Ctrl+V copy a layer with its track in Animate mode", async ({ page }) => {
+  const errors = await openAnimate(page);
+  await keyRect(page);
+  // keyRect leaves the rect selected.
+  await page.keyboard.press("Control+c");
+  await expect(page.getByText("Copied 1 layer")).toBeVisible();
+  await page.keyboard.press("Control+v");
+  expect((await call<{ undoLabel: string }>(page, "history")).undoLabel).toBe("Paste");
+  const project = await call<{
+    artboards: { animations: { tracks: { node: string; prop: string }[] }[] }[];
+  }>(page, "project");
+  const xTracks = project.artboards[0]!.animations[0]!.tracks.filter((t) => t.prop === "x");
+  expect(xTracks.map((t) => t.node)).toHaveLength(2);
+  expect(errors).toEqual([]);
+});
+
+test("a clicked key selects its layer, so Ctrl+V pastes it back there", async ({ page }) => {
+  const errors = await openAnimate(page);
+  await keyRect(page);
+  // Select the ellipse, then click the rect's first key.
+  await page.mouse.click(...(await toPage(page, 150, 60)));
+  await expect(page.getByTestId("inspector").getByRole("textbox", { name: "Layer name" })).toHaveAttribute(
+    "placeholder",
+    /Ellipse/,
+  );
+  await page.mouse.click(...(await lanePoint(page, 0, 1)));
+  await expect(page.getByTestId("inspector").getByRole("textbox", { name: "Layer name" })).toHaveAttribute(
+    "placeholder",
+    /Rectangle/,
+  );
+  await page.keyboard.press("Control+c");
+  await expect(page.getByText("Copied 1 key")).toBeVisible();
+  await page.mouse.click(...(await lanePoint(page, 0.75, -1)));
+  await page.keyboard.press("Control+v");
+  expect(await rectKeys(page)).toEqual([
+    [0, 50],
+    [0.5, 150],
+    [0.75, 50],
+  ]);
+  expect(errors).toEqual([]);
+});
+
+test("double-click on a key moves the playhead and shows it in the key panel", async ({ page }) => {
+  const errors = await openAnimate(page);
+  await keyRect(page);
+  // The playhead is at frame 30; double-click the first key (frame 0).
+  await page.mouse.dblclick(...(await lanePoint(page, 0, 1)));
+  await expect(page.getByTestId("frame")).toHaveValue("0");
+  const panel = page.getByTestId("key-panel");
+  await expect(panel).toBeVisible();
+  await expect(panel.getByText(/X$/)).toBeVisible();
+  await expect(panel.getByLabel("Key frame")).toHaveValue("0");
+  await expect(panel.getByLabel("Key value")).toHaveValue("50");
+
+  // Edit the value: the rect moves at frame 0; then the frame.
+  await panel.getByLabel("Key value").fill("100");
+  await panel.getByLabel("Key value").press("Enter");
+  expect(await rectKeys(page)).toEqual([
+    [0, 100],
+    [0.5, 150],
+  ]);
+  near(await pixel(page, await toPage(page, 100, 60)), RED);
+  await panel.getByLabel("Key frame").fill("15");
+  await panel.getByLabel("Key frame").press("Enter");
+  expect(await rectKeys(page)).toEqual([
+    [0.25, 100],
+    [0.5, 150],
+  ]);
+  await page.keyboard.press("Control+z");
+  expect(await rectKeys(page)).toEqual([
+    [0, 100],
+    [0.5, 150],
+  ]);
   expect(errors).toEqual([]);
 });
 

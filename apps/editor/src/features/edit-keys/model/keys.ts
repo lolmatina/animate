@@ -1,7 +1,4 @@
-import { useEffect } from "react";
-
-import { useEngine, type Engine } from "@/shared/engine";
-import { hasMod, isTyping } from "@/shared/lib";
+import type { Engine } from "@/shared/engine";
 
 export function selectedKeys(engine: Engine): string[] {
   return JSON.parse(engine.app.selected_keys()) as string[];
@@ -20,25 +17,4 @@ export function pasteKeys(engine: Engine) {
 export function deleteKeys(engine: Engine) {
   const keys = selectedKeys(engine);
   if (keys.length > 0) engine.apply([{ type: "deleteKeys", keys }]);
-}
-
-/** Animate mode: Ctrl/Cmd+C copies the selected keys, Ctrl/Cmd+V pastes. */
-export function useKeyShortcuts() {
-  const engine = useEngine();
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (isTyping(e.target) || !hasMod(e) || e.altKey || e.shiftKey) return;
-      if (!engine.app.is_animate()) return;
-      const key = e.key.toLowerCase();
-      if (key === "c" && selectedKeys(engine).length > 0) {
-        e.preventDefault();
-        copyKeys(engine);
-      } else if (key === "v") {
-        e.preventDefault();
-        pasteKeys(engine);
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [engine]);
 }

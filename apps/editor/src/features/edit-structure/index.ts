@@ -1,4 +1,5 @@
 export {
+  useClipboardShortcuts,
   useStructureActions,
   useStructureShortcuts,
   type StructureAction,

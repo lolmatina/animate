@@ -8,6 +8,7 @@ import {
   type EasePreset,
   type Engine,
   type KeyEase,
+  type KeyInfo,
 } from "@/shared/engine";
 
 let presets: EasePreset[] | undefined;
@@ -48,6 +49,20 @@ export function usePresetMenu(): PresetMenu {
 /** The selected keys' ease (the interpolation panel). */
 export function useKeyEase(): KeyEase {
   return useQuery<KeyEase>(["selection", "animations"], "", (app) => app.key_ease());
+}
+
+/** The selected keys' frame, value, property and layer (the key panel). */
+export function useKeyInfo(): KeyInfo {
+  return useQuery<KeyInfo>(["selection", "animations"], "", (app) => app.key_info());
+}
+
+/** Moves the selected keys to a frame and/or sets their value (one step). */
+export function setSelectedKeys(engine: Engine, edit: { frame?: number; value?: number | string }) {
+  const keys = JSON.parse(engine.app.selected_keys()) as string[];
+  const info = JSON.parse(engine.app.key_info()) as KeyInfo;
+  if (keys.length > 0 && info.animation) {
+    engine.apply([{ type: "setKeys", keys, animation: info.animation, ...edit }], "Edit keys");
+  }
 }
 
 /** The curves the curve editor shows, for its legend. */

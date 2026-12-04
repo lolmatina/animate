@@ -2,8 +2,10 @@ export {
   cubicOf,
   easePresets,
   setSelectedEase,
+  setSelectedKeys,
   useCurveTracks,
   useKeyEase,
+  useKeyInfo,
   usePresetMenu,
   type PresetMenu,
 } from "./model/eases";

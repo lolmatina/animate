@@ -1,6 +1,8 @@
 import { ChevronDown } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { useSelection } from "@/entities/selection";
+import { useEngine } from "@/shared/engine";
 import {
   Button,
   ContextMenu,
@@ -17,7 +19,7 @@ import {
   DropdownMenuTrigger,
 } from "@/shared/ui";
 
-import { useStructureActions, type StructureAction } from "../model/actions";
+import { clipboardActions, useStructureActions, type StructureAction } from "../model/actions";
 
 function useGroups(): StructureAction[][] {
   const a = useStructureActions();
@@ -68,19 +70,42 @@ export function SelectionContextMenu({
   return (
     <ContextMenu onOpenChange={(open) => open && onOpen?.()}>
       <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
-      <ContextMenuContent className="w-56">
+      <ContextMenuContent className="w-56" data-testid="selection-menu">
+        <ClipboardItems />
         {groups.map((group, i) => (
           <div key={i}>
-            {i > 0 && <ContextMenuSeparator />}
+            <ContextMenuSeparator />
             {group.map((a) => (
-              <ContextMenuItem key={a.label} disabled={!a.enabled} onSelect={a.run}>
-                {a.label}
-                {a.shortcut && <ContextMenuShortcut>{a.shortcut}</ContextMenuShortcut>}
-              </ContextMenuItem>
+              <ActionItem key={a.label} action={a} />
             ))}
           </div>
         ))}
       </ContextMenuContent>
     </ContextMenu>
+  );
+}
+
+/**
+ * Copy, Paste, Delete. Mounted when the menu opens, so Paste reads the
+ * clipboard then (it changes without a React update).
+ */
+function ClipboardItems() {
+  const engine = useEngine();
+  const selection = useSelection();
+  return clipboardActions(engine, selection.nodes).map((a) => (
+    <ActionItem key={a.label} action={a} />
+  ));
+}
+
+function ActionItem({ action: a }: { action: StructureAction }) {
+  return (
+    <ContextMenuItem
+      disabled={!a.enabled}
+      variant={a.label === "Delete" ? "destructive" : "default"}
+      onSelect={a.run}
+    >
+      {a.label}
+      {a.shortcut && <ContextMenuShortcut>{a.shortcut}</ContextMenuShortcut>}
+    </ContextMenuItem>
   );
 }

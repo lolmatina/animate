@@ -463,6 +463,25 @@ impl Workspace {
 
     /// The keys under a lanes point: one key, or a layer row's summary.
     fn keys_at(&self, pos: [f32; 2]) -> Option<Vec<KeyId>> {
+        self.key_hit(pos).map(|(_, ids)| ids)
+    }
+
+    /// Double-click on a key (or a layer row's summary): selects it with
+    /// its layer and moves the playhead to it, for the inspector's key
+    /// panel. Returns false when no key is under the point.
+    pub fn timeline_double_click(&mut self, p: Pointer) -> bool {
+        self.end_gestures();
+        self.fit_timeline();
+        let Some((t, ids)) = self.key_hit([p.x, p.y]) else {
+            return false;
+        };
+        self.select_keys(ids);
+        self.set_time(t);
+        true
+    }
+
+    /// The time and keys under a lanes point.
+    fn key_hit(&self, pos: [f32; 2]) -> Option<(f32, Vec<KeyId>)> {
         if pos[1] < TIMELINE_RULER {
             return None;
         }
@@ -473,19 +492,48 @@ impl Workspace {
             .filter(|_| index >= 0.0)?;
         self.row_keys(row)
             .into_iter()
-            .map(|(t, ids, _)| ((self.timeline_x(t) - pos[0]).abs(), ids))
-            .filter(|(d, _)| *d <= KEY_HIT)
+            .map(|(t, ids, _)| ((self.timeline_x(t) - pos[0]).abs(), t, ids))
+            .filter(|(d, _, _)| *d <= KEY_HIT)
             .min_by(|a, b| a.0.total_cmp(&b.0))
-            .map(|(_, ids)| ids)
+            .map(|(_, t, ids)| (t, ids))
     }
 
+    /// Selects keys and, when there are any, the layers they belong to
+    /// (so a paste goes back onto those layers, and the inspector and the
+    /// curve editor show them). No keys: the layer selection stays.
     fn select_keys(&mut self, keys: Vec<KeyId>) {
-        let selection = Selection {
+        let mut selection = Selection {
             keys,
             ..self.editor.selection().clone()
         };
+        let owners = self.key_owners(&selection.keys);
+        if !owners.is_empty() {
+            selection.nodes = owners;
+            selection.artboard = None;
+            selection.vertices.clear();
+        }
         self.editor.select(selection);
         self.timeline.dirty = true;
+    }
+
+    /// The layers of `keys` in the shown animation, top-most first.
+    fn key_owners(&self, keys: &[KeyId]) -> Vec<NodeKey> {
+        let Some(animation) = self.animation() else {
+            return Vec::new();
+        };
+        let doc = self.editor.doc();
+        let wanted: HashSet<KeyId> = keys.iter().copied().collect();
+        let owners: HashSet<NodeKey> = doc.animations[animation]
+            .tracks
+            .iter()
+            .filter(|t| t.keys.iter().any(|k| wanted.contains(&k.id)))
+            .map(|t| t.node)
+            .collect();
+        doc.preorder(doc.animations[animation].artboard)
+            .into_iter()
+            .rev()
+            .filter(|n| owners.contains(n))
+            .collect()
     }
 
     // ---- Pointer ----
@@ -711,9 +759,11 @@ impl Workspace {
         for k in &mut clip {
             k.dt -= first;
         }
-        if !clip.is_empty() {
-            self.timeline.clipboard = clip;
+        if clip.is_empty() {
+            return 0;
         }
+        self.timeline.clipboard = clip;
+        self.last_copied = super::Copied::Keys;
         self.timeline.clipboard.len()
     }
 

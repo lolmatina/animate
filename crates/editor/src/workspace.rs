@@ -22,7 +22,7 @@ use animate_core::{Mat2D, NodeId, Shape};
 use animate_geometry::{PathData, Rect, build_path};
 
 use crate::{
-    ChangeSet, EditError, Editor, Selection,
+    ChangeSet, Clipboard, EditError, Editor, Selection,
     geom::{
         corners, fill_contains, flatten, mapped_bounds, outline_distance, scale_of, shape_bounds,
     },
@@ -362,6 +362,19 @@ pub struct Workspace {
     pub(crate) timeline: timeline::TimelineState,
     /// The curve editor's value view, track pick and drag.
     pub(crate) curves: graph::CurvesState,
+    /// Copied nodes (`copy_nodes`).
+    clipboard: Clipboard,
+    /// What `paste` pastes.
+    pub(crate) last_copied: Copied,
+}
+
+/// What was copied last: keys (timeline) or nodes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Copied {
+    #[default]
+    Nothing,
+    Keys,
+    Nodes,
 }
 
 impl Workspace {
@@ -394,6 +407,8 @@ impl Workspace {
             anim: animate::AnimateState::default(),
             timeline: timeline::TimelineState::default(),
             curves: graph::CurvesState::default(),
+            clipboard: Clipboard::default(),
+            last_copied: Copied::Nothing,
         }
     }
 
@@ -719,8 +734,22 @@ impl Workspace {
                     return;
                 }
                 let mut drag = *then;
+                let mut started = false;
+                if let (true, Drag::Move { grabs, .. }) = (p.alt, &mut drag) {
+                    // Alt-drag: duplicate once, then move the copies; one
+                    // undo step.
+                    let nodes: Vec<NodeKey> = grabs.iter().map(|g| g.node).collect();
+                    let copies = self
+                        .editor
+                        .begin_with("Duplicate", |tx| tx.duplicate_nodes(&nodes));
+                    let Some(copies) = self.report(copies) else {
+                        return;
+                    };
+                    *grabs = self.grabs(&copies);
+                    started = true;
+                }
                 self.prepare(&mut drag);
-                if let Some(label) = drag.gesture_label() {
+                if let (false, Some(label)) = (started, drag.gesture_label()) {
                     self.editor.begin(label);
                 }
                 self.hover = None;
@@ -1422,6 +1451,90 @@ impl Workspace {
         } else {
             return;
         };
+        self.report(result);
+    }
+
+    /// Copies the selected nodes with their subtrees and tracks. Returns
+    /// how many top-level nodes were copied (0 leaves the clipboard as it
+    /// was).
+    pub fn copy_nodes(&mut self) -> usize {
+        let clip = Clipboard::copy(self.editor.doc(), &self.editor.selection().nodes);
+        if clip.is_empty() {
+            return 0;
+        }
+        self.clipboard = clip;
+        self.last_copied = Copied::Nodes;
+        self.clipboard.len()
+    }
+
+    /// True when there are copied nodes to paste.
+    pub fn can_paste_nodes(&self) -> bool {
+        !self.clipboard.is_empty()
+    }
+
+    /// Ctrl/Cmd+C: the selected keys (Animate mode), else the selected
+    /// nodes. Returns what was copied and how many (`None`: nothing).
+    pub fn copy(&mut self) -> Option<(&'static str, usize)> {
+        if self.anim.on && !self.editor.selection().keys.is_empty() {
+            let n = self.copy_keys();
+            return (n > 0).then_some(("keys", n));
+        }
+        let n = self.copy_nodes();
+        (n > 0).then_some(("nodes", n))
+    }
+
+    /// Ctrl/Cmd+V: pastes what was copied last.
+    pub fn paste(&mut self) {
+        match self.last_copied {
+            Copied::Keys if !self.anim.on => self.say("Switch to Animate mode to paste keys."),
+            Copied::Keys => self.paste_keys(),
+            Copied::Nodes => self.paste_nodes(),
+            Copied::Nothing => {}
+        }
+    }
+
+    /// Pastes copied nodes right above the first selected node, else on top
+    /// of the selected or active artboard (or the one they came from). In
+    /// the artboard they came from they keep their tracks. They become the
+    /// selection.
+    pub fn paste_nodes(&mut self) {
+        self.end_gestures();
+        if self.clipboard.is_empty() {
+            return;
+        }
+        let doc = self.editor.doc();
+        let selection = self.editor.selection();
+        let anchor = selection
+            .nodes
+            .first()
+            .copied()
+            .filter(|&n| doc.is_live_node(n));
+        let target = match anchor {
+            Some(n) => {
+                let node = &doc.nodes[n];
+                let at = doc
+                    .siblings(node.artboard, node.parent)
+                    .iter()
+                    .position(|&k| k == n)
+                    .expect("attached");
+                Some((node.artboard, node.parent, at + 1))
+            }
+            None => selection
+                .artboard
+                .or(doc.meta.active_artboard)
+                .or(self.clipboard.artboard)
+                .filter(|&a| doc.artboard(a).is_some_and(|a| a.attached))
+                .or_else(|| doc.artboards().next().map(|(k, _)| k))
+                .map(|a| (a, None, doc.artboards[a].children.len())),
+        };
+        let Some((artboard, parent, index)) = target else {
+            self.say("Add an artboard to paste into.");
+            return;
+        };
+        let clip = self.clipboard.clone();
+        let result = self
+            .editor
+            .apply("Paste", |tx| tx.paste_nodes(&clip, artboard, parent, index));
         self.report(result);
     }
 

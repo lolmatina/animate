@@ -319,6 +319,33 @@ impl EditorApp {
         self.ws.paste_keys();
     }
 
+    /// Copies the selected layers with their tracks; returns how many.
+    pub fn copy_nodes(&mut self) -> u32 {
+        self.ws.copy_nodes() as u32
+    }
+
+    pub fn can_paste_nodes(&self) -> bool {
+        self.ws.can_paste_nodes()
+    }
+
+    pub fn paste_nodes(&mut self) {
+        self.ws.paste_nodes();
+    }
+
+    /// Ctrl/Cmd+C: the selected keys in Animate mode, else the selected
+    /// layers. Returns `"keys:N"`, `"nodes:N"`, or `""` when nothing was
+    /// copied.
+    pub fn copy(&mut self) -> String {
+        self.ws
+            .copy()
+            .map_or_else(String::new, |(what, n)| format!("{what}:{n}"))
+    }
+
+    /// Ctrl/Cmd+V: pastes what was copied last.
+    pub fn paste(&mut self) {
+        self.ws.paste();
+    }
+
     /// Shows or hides a layer's track rows.
     pub fn set_timeline_expanded(&mut self, node: &str, expanded: bool) {
         self.ws.set_timeline_expanded_json(node, expanded);
@@ -350,6 +377,12 @@ impl EditorApp {
 
     pub fn timeline_pointer_down(&mut self, x: f32, y: f32, flags: u32) {
         self.ws.timeline_pointer_down(pointer(x, y, flags));
+    }
+
+    /// Double-click on the lanes: selects the key there and moves the
+    /// playhead to it. Returns false when no key is there.
+    pub fn timeline_double_click(&mut self, x: f32, y: f32, flags: u32) -> bool {
+        self.ws.timeline_double_click(pointer(x, y, flags))
     }
 
     pub fn timeline_pointer_move(&mut self, x: f32, y: f32, flags: u32) {
@@ -441,6 +474,11 @@ impl EditorApp {
     /// The selected keys' ease (the interpolation panel).
     pub fn key_ease(&self) -> String {
         self.ws.key_ease_json()
+    }
+
+    /// The selected keys' frame, value, property and layer.
+    pub fn key_info(&self) -> String {
+        self.ws.key_info_json()
     }
 
     /// Every ease preset, in menu order.

@@ -83,9 +83,20 @@ impl Tx<'_> {
         artboard: ArtboardKey,
         parent: Option<NodeKey>,
         index: usize,
-        mut data: NodeData,
+        data: NodeData,
     ) -> Result<NodeKey> {
         self.design_only("add layers")?;
+        self.insert_node(artboard, parent, index, data)
+    }
+
+    /// [`Self::add_node`] in either mode (paste and duplicate).
+    pub(crate) fn insert_node(
+        &mut self,
+        artboard: ArtboardKey,
+        parent: Option<NodeKey>,
+        index: usize,
+        mut data: NodeData,
+    ) -> Result<NodeKey> {
         self.live_artboard(artboard)?;
         if let Some(p) = parent {
             self.check_parent(artboard, p)?;
@@ -145,8 +156,8 @@ impl Tx<'_> {
 
     /// Removes nodes with their subtrees and every track that animates
     /// them. Nodes inside another removed node's subtree are covered by it.
+    /// Allowed in Animate mode too (undo brings the tracks back).
     pub fn delete_nodes(&mut self, nodes: &[NodeKey]) -> Result<()> {
-        self.design_only("delete layers")?;
         for &node in nodes {
             self.live_node(node)?;
         }

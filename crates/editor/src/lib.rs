@@ -14,6 +14,7 @@
 //! - [`ChangeSet`]: what changed, for the host (§3).
 
 mod changes;
+pub mod clipboard;
 pub mod commands;
 pub mod easing;
 mod editor;
@@ -30,6 +31,7 @@ mod structure;
 pub mod workspace;
 
 pub use changes::ChangeSet;
+pub use clipboard::Clipboard;
 pub use editor::{EditError, Editor, HISTORY_LIMIT, Selection, Tx};
 pub use keying::{EditMode, animatable_props, prop_value, set_prop_value};
 pub use model::*;

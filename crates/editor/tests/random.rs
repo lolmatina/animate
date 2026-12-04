@@ -16,7 +16,7 @@ use proptest::prelude::*;
 type Step = (u8, u32, u32, f32);
 
 /// Kinds of steps.
-const KINDS: u8 = 18;
+const KINDS: u8 = 19;
 
 fn live_nodes(editor: &Editor) -> Vec<NodeKey> {
     let doc = editor.doc();
@@ -327,7 +327,7 @@ fn step(editor: &mut Editor, (kind, a, b, x): Step) -> Option<bool> {
                 animation: Some(animation),
                 time,
             });
-            let refused = editor.apply("Delete", |tx| tx.delete_nodes(&[node]));
+            let refused = editor.apply("Group", |tx| tx.group(&[node]).map(drop));
             assert!(refused.is_err(), "structure edits are refused");
             let start = editor.shown_data(node);
             let result = if b % 3 == 0 {
@@ -361,10 +361,16 @@ fn step(editor: &mut Editor, (kind, a, b, x): Step) -> Option<bool> {
                 2 => Ease::Cubic([0.42, 0.0, 0.58, 1.0]),
                 _ => Ease::Cubic([x, 1.5, 0.2, -0.5]),
             };
-            if b % 2 == 0 {
-                editor.apply("Ease", |tx| tx.set_ease(&[key], ease))
-            } else {
-                editor.apply("Move keys", |tx| tx.move_keys(&[key], x - 0.5, 0.0, None))
+            match b % 4 {
+                0 | 2 => editor.apply("Ease", |tx| tx.set_ease(&[key], ease)),
+                1 => editor.apply("Move keys", |tx| tx.move_keys(&[key], x - 0.5, 0.0, None)),
+                // The key panel: a frame, or a value (refused on a color key).
+                _ if a % 2 == 0 => {
+                    editor.apply("Edit keys", |tx| tx.set_keys_time(&[key], x, Some(60.0)))
+                }
+                _ => editor.apply("Edit keys", |tx| {
+                    tx.set_key_value(&[key], KeyValue::Number(x * 10.0))
+                }),
             }
         }
         16 => {
@@ -402,6 +408,56 @@ fn step(editor: &mut Editor, (kind, a, b, x): Step) -> Option<bool> {
                 editor.commit();
                 result
             }
+        }
+        17 => {
+            // Paste (into any artboard) and Alt-drag duplicates (a gesture
+            // that duplicates once, then moves the copies), in either mode.
+            let node = pick(&nodes, a)?;
+            let artboard = editor.doc().node(node).unwrap().artboard;
+            let animation = editor
+                .doc()
+                .artboard(artboard)
+                .unwrap()
+                .animations
+                .first()
+                .copied();
+            if let (0, Some(animation)) = (b % 2, animation) {
+                let time = (x * 60.0).round() / 60.0;
+                editor.show_animation(artboard, Some(animation), time);
+                editor.set_mode(EditMode::Animate {
+                    animation: Some(animation),
+                    time,
+                });
+            }
+            let result = if b % 3 == 0 {
+                let clip = Clipboard::copy(editor.doc(), &[node]);
+                let target = pick(&artboards, b).unwrap();
+                let index =
+                    (a as usize) % (editor.doc().artboard(target).unwrap().children.len() + 1);
+                editor.apply("Paste", |tx| {
+                    tx.paste_nodes(&clip, target, None, index).map(drop)
+                })
+            } else {
+                editor
+                    .begin_with("Duplicate", |tx| tx.duplicate_nodes(&[node]))
+                    .map(|copies| {
+                        assert_projections_fresh(editor);
+                        let start = editor.shown_data(copies[0]);
+                        for i in 0..(a % 4) {
+                            let data = tweak(start.clone(), i % 3, x * (i + 1) as f32 / 4.0);
+                            let _ = editor.update(|tx| tx.set_node(copies[0], data));
+                            assert_projections_fresh(editor);
+                        }
+                        if b % 5 == 0 {
+                            editor.cancel();
+                            assert_eq!(editor.save(), before, "cancel restores the document");
+                        } else {
+                            editor.commit();
+                        }
+                    })
+            };
+            editor.set_mode(EditMode::Design);
+            result
         }
         _ => {
             let artboard = pick(&artboards, a)?;

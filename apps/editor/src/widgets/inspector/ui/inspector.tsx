@@ -3,7 +3,7 @@ import { useArtboard } from "@/entities/artboard";
 import { NodeIcon, typeName, useNode, useNodeEditor } from "@/entities/node";
 import { useSelection } from "@/entities/selection";
 import { ArtboardSection } from "@/features/edit-artboard";
-import { InterpolationSection } from "@/features/edit-interpolation";
+import { InterpolationSection, KeySection } from "@/features/edit-interpolation";
 import { PathSection } from "@/features/edit-path";
 import { PaintsSection } from "@/features/edit-paint";
 import { TransformSection } from "@/features/edit-transform";
@@ -74,6 +74,7 @@ export function Inspector() {
     <aside className="flex min-h-0 flex-1 flex-col" aria-label="Inspector" data-testid="inspector">
       <ScrollArea className="min-h-0 flex-1">
         {/* The selected keys' ease comes first (Rive's place for it). */}
+        {animate.on && <KeySection />}
         {animate.on && <InterpolationSection />}
         {body}
       </ScrollArea>
