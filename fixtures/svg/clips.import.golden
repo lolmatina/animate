@@ -1,0 +1,50 @@
+clips.svg 240 x 160, 22 layers
+
+group "clips"
+  group #lens "lens"
+    path #circle "circle" clip
+      M 90 50 C 90 72.091 72.091 90 50 90 C 27.909 90 10 72.091 10 50 C 10 27.909 27.909 10 50 10 C 72.091 10 90 27.909 90 50 Z
+    path
+      fill #3B82F6
+      M 0 0 L 100 0 L 100 100 L 0 100 Z
+    path
+      fill #000000
+      stroke #F8FAFC width=12 Butt Miter miter=4
+      M 0 0 L 100 100
+  group #blinds "blinds"
+    path #bars "bars" clip
+      M 110 10 L 130 10 L 130 90 L 110 90 Z
+      M 140 10 L 160 10 L 160 90 L 140 90 Z
+      M 177.098 8.871 L 196.794 12.344 L 182.902 91.129 L 163.206 87.656 Z
+    path
+      fill #EF4444
+      M 100 0 L 200 0 L 200 100 L 100 100 Z
+  group
+    path #bbox "bbox" clip
+      M 235 50 C 235 63.255 226.046 74 215 74 C 203.954 74 195 63.255 195 50 C 195 36.745 203.954 26 215 26 C 226.046 26 235 36.745 235 50 Z
+    path #eye "eye"
+      fill #10B981
+      M 195 10 L 235 10 L 235 90 L 195 90 Z
+  group
+    path #inner "inner" clip
+      M 95 125 C 95 144.33 79.33 160 60 160 C 40.67 160 25 144.33 25 125 C 25 105.67 40.67 90 60 90 C 79.33 90 95 105.67 95 125 Z
+    path #outer "outer" clip
+      M 10 100 L 110 100 L 110 150 L 10 150 Z
+    path #both "both"
+      fill #A855F7
+      M 0 95 L 120 95 L 120 160 L 0 160 Z
+  group
+    path #ring "ring" evenodd clip
+      M 130 100 L 190 100 L 190 150 L 130 150 Z
+      M 145 110 L 175 110 L 175 140 L 145 140 Z
+    path #frame "frame"
+      fill #F59E0B
+      M 125 95 L 195 95 L 195 155 L 125 155 Z
+  group
+    path #plain "plain" clip
+      M 200 100 L 230 100 L 230 150 L 200 150 Z
+    path #plain region "plain region" clip
+      M 185 95 L 245 95 L 245 155 L 185 155 Z
+    path #half "half"
+      fill #0F172A
+      M 240 125 C 240 138.807 228.807 150 215 150 C 201.193 150 190 138.807 190 125 C 190 111.193 201.193 100 215 100 C 228.807 100 240 111.193 240 125 Z

@@ -221,4 +221,65 @@ fn main() {
     ws.editor.select(Selection::nodes(animated[..20].to_vec()));
     assert_eq!(ws.curve_tracks().0.len(), 20);
     time("curves display list (20)", 200, || ws.curves_items().len());
+
+    // SVG import (milestone 8): a generated SVG with 2,000 paths (shapes,
+    // curves, gradients, groups with transforms and clips) parsed, mapped,
+    // inserted and projected into the 1,000-node document, then undone.
+    let svg = generated_svg(2000);
+    let parsed = svg::parse(svg.as_bytes(), "bench.svg").unwrap();
+    println!(
+        "SVG: {} KB, {} layers",
+        svg.len() / 1024,
+        parsed.info.layers
+    );
+    time("svg parse + map (2,000)", 20, || {
+        svg::parse(svg.as_bytes(), "bench.svg").unwrap()
+    });
+    let mut ws = Workspace::new(Editor::open(&json).unwrap());
+    ws.set_viewport(1200.0, 800.0);
+    time("svg import (2,000) + undo", 20, || {
+        ws.import_svg(
+            svg.as_bytes(),
+            "bench.svg",
+            svg::SvgTarget::Artboard(None),
+            false,
+        )
+        .unwrap();
+        ws.undo();
+    });
+}
+
+/// An SVG with `n` paths in groups of 10, every group transformed and every
+/// fifth one clipped.
+fn generated_svg(n: usize) -> String {
+    let mut body = String::new();
+    for g in 0..n / 10 {
+        let (x, y) = ((g % 20) as f32 * 50.0, (g / 20) as f32 * 50.0);
+        let clip = if g % 5 == 0 {
+            r#" clip-path="url(#c)""#
+        } else {
+            ""
+        };
+        body += &format!(
+            r#"<g id="g{g}" transform="translate({x} {y}) rotate({})"{clip}>"#,
+            g % 45
+        );
+        for i in 0..10 {
+            let fill = if i % 3 == 0 {
+                "url(#lg)".to_owned()
+            } else {
+                format!("#{:02x}80c0", (i * 25) % 256)
+            };
+            body += &format!(
+                r##"<path id="p{g}_{i}" d="M{i} 0 C {a} 10 20 {a} 30 30 Q 15 40 0 30 Z" fill="{fill}" stroke="#123" stroke-width="1.5"/>"##,
+                a = i * 2
+            );
+        }
+        body += "</g>";
+    }
+    format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1000">
+<defs><linearGradient id="lg"><stop offset="0" stop-color="#f00"/><stop offset="1" stop-color="#00f"/></linearGradient>
+<clipPath id="c"><circle cx="20" cy="20" r="18"/></clipPath></defs>{body}</svg>"##
+    )
 }

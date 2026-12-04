@@ -1,4 +1,4 @@
-import type { ChangeSet } from "./contract";
+import type { ChangeSet, SvgInfo } from "./contract";
 
 /**
  * Topics panels subscribe to:
@@ -14,6 +14,7 @@ import type { ChangeSet } from "./contract";
  * - `timeline`: the timeline's rows (also on selection and time changes)
  * - `animated`: anything that changes what Animate mode shows for a node
  *   (time, mode, keys); node queries subscribe to it with `node:<key>`
+ * - `import`: the last SVG import's report
  */
 export type Topic = string;
 
@@ -21,6 +22,8 @@ export type Topic = string;
 export interface Status {
   text: string;
   error: boolean;
+  /** Offers the last SVG import's report. */
+  details?: "import";
 }
 
 /** Maps change sets to topics, and topics to subscribers and versions. */
@@ -31,6 +34,8 @@ export class ChangeStore {
   private epoch = 0;
   /** The last message (refused edits are errors). */
   status: Status | null = null;
+  /** The last SVG import's report, until the next import. */
+  lastImport: SvgInfo | null = null;
 
   subscribe(topic: Topic, listener: () => void): () => void {
     let set = this.listeners.get(topic);
@@ -101,10 +106,24 @@ export class ChangeStore {
     this.notify(new Set(["status"]));
   }
 
+  /** Keeps an import's report and says what was imported (or pasted). */
+  setImport(info: SvgInfo, paste = false) {
+    this.lastImport = info;
+    const exact = info.items.length === 0;
+    const what = paste ? "Pasted SVG" : `Imported ${info.name}`;
+    this.status = {
+      text: exact ? what : `${what}; some of it was left out or approximated`,
+      error: false,
+      details: exact ? undefined : "import",
+    };
+    this.notify(new Set(["import", "status"]));
+  }
+
   /** Everything is stale. */
   reset() {
     this.epoch += 1;
     this.status = null;
+    this.lastImport = null;
     for (const set of this.listeners.values()) for (const l of [...set]) l();
   }
 

@@ -35,6 +35,8 @@ rstar = "0.14"
 slotmap = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# SVG import in the editor only (design doc §7.1): no text, fonts, svgz or writer.
+usvg = { version = "0.50", default-features = false }
 wasm-bindgen = "0.2"
 web-sys = "0.3"
 

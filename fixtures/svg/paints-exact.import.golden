@@ -1,0 +1,34 @@
+paints-exact.svg 240 x 260, 12 layers
+
+group "paints-exact"
+  path #user-rect "user-rect"
+    fill linear (10 10) -> (110 10) [0 #1D4ED8, 0.5 #22D3EE, 1 #FDE047]
+    M 10 10 L 110 10 L 110 70 L 10 70 Z
+  path #sheared-rect "sheared-rect"
+    fill linear (130 10) -> (170.713 1.313) [0 #065F46, 1 #A7F3D0]
+    M 120 10 L 230 10 L 230 70 L 120 70 Z
+  path #sun "sun"
+    fill radial (55 130) r=40 [0 #FEF3C7, 1 #B45309]
+    M 95 130 C 95 152.091 77.091 170 55 170 C 32.909 170 15 152.091 15 130 C 15 107.909 32.909 90 55 90 C 77.091 90 95 107.909 95 130 Z
+  path #square-rect "square-rect"
+    fill radial (140 130) r=35 [0.2 #EDE9FE, 1 #6D28D9]
+    M 105 95 L 175 95 L 175 165 L 105 165 Z
+  path #bbox-rect "bbox-rect"
+    fill linear (185 85) -> (261.415 127.453) [0 #BE123C, 1 #FB923C]
+    M 185 85 L 235 85 L 235 175 L 185 175 Z
+  path #veil "veil"
+    fill #0F172A66
+    M 200 130 C 200 136.627 173.137 142 140 142 C 106.863 142 80 136.627 80 130 C 80 123.373 106.863 118 140 118 C 173.137 118 200 123.373 200 130 Z
+  path #miter "miter"
+    stroke #0F766E99 width=10 Butt Miter miter=4
+    M 15 245 L 40 195 L 65 245
+  path #bevel "bevel"
+    stroke #9333EA width=10 Square Bevel miter=4
+    M 85 245 L 105 195 L 125 245
+  group #faded "faded" opacity=0.6
+    path "badge stroke"
+      stroke #1E293B width=8 Butt Miter miter=4
+      M 158 195 L 212 195 C 216.418 195 220 198.582 220 203 L 220 232 C 220 236.418 216.418 240 212 240 L 158 240 C 153.582 240 150 236.418 150 232 L 150 203 C 150 198.582 153.582 195 158 195 Z
+    path #badge "badge"
+      fill #FACC15
+      M 158 195 L 212 195 C 216.418 195 220 198.582 220 203 L 220 232 C 220 236.418 216.418 240 212 240 L 158 240 C 153.582 240 150 236.418 150 232 L 150 203 C 150 198.582 153.582 195 158 195 Z

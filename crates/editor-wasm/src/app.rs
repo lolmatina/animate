@@ -346,6 +346,21 @@ impl EditorApp {
         self.ws.paste();
     }
 
+    // ---- SVG import (milestone 8) ----
+
+    /// The import dialog's dry run: the SVG's size, layer count and report,
+    /// or `{ "error": message }`. Edits nothing.
+    pub fn inspect_svg(&self, bytes: &[u8], name: &str) -> String {
+        self.ws.inspect_svg_json(bytes, name)
+    }
+
+    /// Imports an SVG as one undo step (see
+    /// `Workspace::import_svg_json` for `options`). Returns the result with
+    /// its report, or `{ "error": message }`.
+    pub fn import_svg(&mut self, bytes: &[u8], name: &str, options: &str) -> String {
+        self.ws.import_svg_json(bytes, name, options)
+    }
+
     /// Shows or hides a layer's track rows.
     pub fn set_timeline_expanded(&mut self, node: &str, expanded: bool) {
         self.ws.set_timeline_expanded_json(node, expanded);

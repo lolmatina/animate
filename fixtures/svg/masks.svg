@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="120">
+  <!-- Masks and clips that can't be represented exactly: a gradient mask, a translucent
+       alpha mask, overlapping clip shapes with a hole, and a clip-path inside a clipPath. -->
+  <defs>
+    <linearGradient id="fade" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="white"/>
+      <stop offset="1" stop-color="black"/>
+    </linearGradient>
+    <mask id="gradient-mask"><rect x="10" y="10" width="60" height="60" fill="url(#fade)"/></mask>
+    <mask id="alpha-mask" style="mask-type: alpha">
+      <circle cx="110" cy="40" r="30" fill="#000" fill-opacity="0.5"/>
+    </mask>
+    <clipPath id="ring-and-bar">
+      <path d="M150 10 h60 v60 h-60 Z M165 25 v30 h30 v-30 Z"/>
+      <rect x="140" y="35" width="90" height="10"/>
+    </clipPath>
+    <clipPath id="small"><rect x="10" y="80" width="20" height="30"/></clipPath>
+    <clipPath id="parent"><rect x="10" y="80" width="60" height="30" clip-path="url(#small)"/></clipPath>
+  </defs>
+  <rect id="faded" x="10" y="10" width="60" height="60" fill="#1d4ed8" mask="url(#gradient-mask)"/>
+  <rect id="ghost" x="80" y="10" width="60" height="60" fill="#dc2626" mask="url(#alpha-mask)"/>
+  <rect id="window" x="140" y="0" width="100" height="80" fill="#16a34a" clip-path="url(#ring-and-bar)"/>
+  <rect id="nested" x="0" y="75" width="80" height="40" fill="#9333ea" clip-path="url(#parent)"/>
+</svg>

@@ -13,7 +13,7 @@ use slotmap::{Key, KeyData};
 use crate::{
     ChangeSet, EditError, Selection, Tx, Workspace,
     editor::invalid,
-    io::{self, ARTBOARD_GAP},
+    io,
     keying::{SAME_TIME, animatable_props},
     model::*,
     workspace::animate::new_animation_data,
@@ -533,14 +533,7 @@ pub fn run(tx: &mut Tx, command: &Command) -> Result<()> {
         }
         Command::AddArtboard { patch } => {
             let doc = tx.doc();
-            let x = doc
-                .artboards()
-                .map(|(_, a)| a.data.position[0] + a.data.width + ARTBOARD_GAP)
-                .fold(0.0, f32::max);
-            let y = doc
-                .artboards()
-                .next()
-                .map_or(0.0, |(_, a)| a.data.position[1]);
+            let [x, y] = io::next_artboard_position(doc);
             let n = doc.artboards().count() + 1;
             let defaults = ArtboardData {
                 id: String::new(),
@@ -1450,4 +1443,78 @@ impl Workspace {
             .collect();
         to_json(&keys)
     }
+
+    /// The import dialog's dry run: `SvgInfo`, or `{ "error": message }`.
+    pub fn inspect_svg_json(&self, bytes: &[u8], name: &str) -> String {
+        match self.inspect_svg(bytes, name) {
+            Ok(info) => to_json(&info),
+            Err(error) => to_json(&ImportError { error }),
+        }
+    }
+
+    /// Imports an SVG (one undo step). `options`:
+    /// `{ "target": "artboard", "artboard"?: key }` (the active artboard
+    /// when left out), `{ "target": "new" }` or `{ "target": "point", "at":
+    /// [x, y] }` (a drop, in CSS px on the canvas); `"paste": true` labels
+    /// the step "Paste SVG". Returns `{ info, artboard, node, newArtboard }`
+    /// or `{ "error": message }` (also left in the status).
+    pub fn import_svg_json(&mut self, bytes: &[u8], name: &str, options: &str) -> String {
+        let target = match import_target(options) {
+            Ok(t) => t,
+            Err(e) => {
+                return to_json(&ImportError {
+                    error: e.to_string(),
+                });
+            }
+        };
+        match self.import_svg(bytes, name, target.0, target.1) {
+            Ok(r) => to_json(&ImportResult {
+                info: r.info,
+                artboard: key_string(r.artboard),
+                node: key_string(r.node),
+                new_artboard: r.new_artboard,
+            }),
+            Err(error) => to_json(&ImportError { error }),
+        }
+    }
+}
+
+#[derive(Serialize)]
+struct ImportError {
+    error: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ImportResult {
+    info: crate::svg::SvgInfo,
+    artboard: String,
+    node: String,
+    new_artboard: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ImportOptions {
+    target: String,
+    #[serde(default)]
+    artboard: Option<String>,
+    #[serde(default)]
+    at: Option<[f32; 2]>,
+    #[serde(default)]
+    paste: bool,
+}
+
+fn import_target(options: &str) -> Result<(crate::svg::SvgTarget, bool)> {
+    use crate::svg::SvgTarget;
+    let o: ImportOptions =
+        serde_json::from_str(options).map_err(|e| EditError::Invalid(e.to_string()))?;
+    let target = match (o.target.as_str(), o.at) {
+        ("artboard", _) => SvgTarget::Artboard(o.artboard.as_deref().map(parse_key).transpose()?),
+        ("new", _) => SvgTarget::New,
+        ("point", Some(at)) => SvgTarget::At(at),
+        ("point", None) => return invalid("a point target needs `at`"),
+        (other, _) => return invalid(format!("unknown import target '{other}'")),
+    };
+    Ok((target, o.paste))
 }

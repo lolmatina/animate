@@ -150,7 +150,9 @@ impl Tx<'_> {
         Ok(copies)
     }
 
-    fn insert_clip(
+    /// Inserts a copied subtree (in either mode). Taken IDs are replaced,
+    /// with the artboard's IDs collected once for the whole subtree.
+    pub(crate) fn insert_clip(
         &mut self,
         artboard: ArtboardKey,
         parent: Option<NodeKey>,
@@ -158,7 +160,23 @@ impl Tx<'_> {
         clip: &ClipNode,
         with_tracks: bool,
     ) -> Result<NodeKey> {
-        let node = self.insert_node(artboard, parent, index, clip.data.clone())?;
+        self.live_artboard(artboard)?;
+        let mut ids = self.doc.id_pool(artboard);
+        self.insert_clip_with(&mut ids, artboard, parent, index, clip, with_tracks)
+    }
+
+    fn insert_clip_with(
+        &mut self,
+        ids: &mut IdPool,
+        artboard: ArtboardKey,
+        parent: Option<NodeKey>,
+        index: usize,
+        clip: &ClipNode,
+        with_tracks: bool,
+    ) -> Result<NodeKey> {
+        let mut data = clip.data.clone();
+        data.id = ids.claim(&data.id);
+        let node = self.attach_new_node(artboard, parent, index, data)?;
         if with_tracks {
             for track in &clip.tracks {
                 if !self.doc.is_live_animation(track.animation)
@@ -178,7 +196,7 @@ impl Tx<'_> {
             }
         }
         for (i, child) in clip.children.iter().enumerate() {
-            self.insert_clip(artboard, Some(node), i, child, with_tracks)?;
+            self.insert_clip_with(ids, artboard, Some(node), i, child, with_tracks)?;
         }
         Ok(node)
     }

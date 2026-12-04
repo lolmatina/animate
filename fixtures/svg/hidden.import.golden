@@ -1,0 +1,12 @@
+hidden.svg 120 x 80, 4 layers
+
+group "hidden"
+  path #invisible "invisible" hidden
+    fill #2563EB
+    M 10 10 L 40 10 L 40 40 L 10 40 Z
+  path #clear "clear" opacity=0
+    fill #16A34A
+    M 50 10 L 80 10 L 80 40 L 50 40 Z
+  path #shown "shown"
+    fill #F59E0B
+    M 85 45 L 115 45 L 115 75 L 85 75 Z

@@ -13,6 +13,8 @@ import {
 } from "@/shared/engine";
 import { hasMod, isTyping } from "@/shared/lib";
 
+import { COPY_MARKER, pasteSource } from "../lib/paste";
+
 export interface StructureAction {
   label: string;
   /** Shortcut text, for menus. */
@@ -65,28 +67,52 @@ export function clipboardActions(engine: Engine, nodes: Key[]): StructureAction[
   ];
 }
 
+/** The token of this session's last copy (see `pasteSource`). */
+let copyToken: string | null = null;
+let copies = 0;
+
 /**
- * Ctrl/Cmd+C copies the selected keys (Animate mode) or layers; Ctrl/Cmd+V
- * pastes what was copied last.
+ * Ctrl/Cmd+C copies the selected keys (Animate mode) or layers and marks
+ * the system clipboard as ours; Ctrl/Cmd+V pastes whichever was copied
+ * last: our copy, or SVG copied elsewhere (imported into the active
+ * artboard). Through the `copy` and `paste` events, so the system
+ * clipboard is readable without a permission prompt; fields keep their own
+ * copy and paste.
  */
 export function useClipboardShortcuts() {
   const engine = useEngine();
   useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (isTyping(e.target) || !hasMod(e) || e.altKey || e.shiftKey) return;
-      if (e.code === "KeyC") {
-        e.preventDefault();
-        const [what, count] = engine.app.copy().split(":");
-        const n = Number(count);
-        if (what === "keys") engine.store.setStatus(`Copied ${plural(n, "key", "keys")}`);
-        if (what === "nodes") engine.store.setStatus(`Copied ${plural(n, "layer", "layers")}`);
-      } else if (e.code === "KeyV") {
-        e.preventDefault();
+    const onCopy = (e: ClipboardEvent) => {
+      if (isTyping(e.target)) return;
+      const [what, count] = engine.app.copy().split(":");
+      // Nothing copied: the browser copies any selected text as usual.
+      if (what !== "keys" && what !== "nodes") return;
+      e.preventDefault();
+      copies += 1;
+      copyToken = `${Date.now().toString(36)}-${copies}`;
+      e.clipboardData?.setData(COPY_MARKER, copyToken);
+      const n = Number(count);
+      engine.store.setStatus(
+        `Copied ${what === "keys" ? plural(n, "key", "keys") : plural(n, "layer", "layers")}`,
+      );
+    };
+    const onPaste = (e: ClipboardEvent) => {
+      if (isTyping(e.target)) return;
+      e.preventDefault();
+      const source = pasteSource(e.clipboardData, copyToken);
+      if (source.kind === "svg") {
+        const bytes = new TextEncoder().encode(source.text);
+        engine.importSvg(bytes, "Pasted SVG", { target: "artboard" }, true);
+      } else {
         engine.run((app) => app.paste());
       }
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    document.addEventListener("copy", onCopy);
+    document.addEventListener("paste", onPaste);
+    return () => {
+      document.removeEventListener("copy", onCopy);
+      document.removeEventListener("paste", onPaste);
+    };
   }, [engine]);
 }
 

@@ -15,6 +15,20 @@ use crate::model::*;
 /// Space between artboards laid out automatically, in canvas units.
 pub const ARTBOARD_GAP: f32 = 80.0;
 
+/// Where a new artboard goes: right of the others with the gap, level with
+/// the first.
+pub fn next_artboard_position(doc: &Document) -> [f32; 2] {
+    let x = doc
+        .artboards()
+        .map(|(_, a)| a.data.position[0] + a.data.width + ARTBOARD_GAP)
+        .fold(0.0, f32::max);
+    let y = doc
+        .artboards()
+        .next()
+        .map_or(0.0, |(_, a)| a.data.position[1]);
+    [x, y]
+}
+
 /// What a file is written for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {

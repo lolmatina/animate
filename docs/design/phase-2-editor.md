@@ -1,6 +1,6 @@
 # Phase 2 design: Minimal editor
 
-Status: **approved; milestones 1–6 done** (section 10). Goal of Phase 2 (from the README roadmap): draw and animate in a browser editor, and export files the Phase 1 runtime plays.
+Status: **approved; milestones 1–8 done** (section 10). Goal of Phase 2 (from the README roadmap): draw and animate in a browser editor, and export files the Phase 1 runtime plays.
 
 This doc records the hard-to-change decisions for Phase 2 and the milestones to implement them. Decisions marked **Agreed** were discussed one by one before the doc was written. Decisions marked **Proposed** are details that follow from them and are approved with the doc as a whole. As in Phase 1, when implementation changes a decision (sizes, timings), the change is recorded in the section it affects.
 
@@ -539,10 +539,133 @@ Added after milestone 7 at the user's request.
 - **Menus:** the layers panel and canvas context menu start with Copy, Paste (enabled when something is copied) and Delete, then the structure groups. The Object menu is unchanged.
 - **Tests:** `tests/clipboard.rs` (paste with tracks in both modes, paste into another artboard, delete in Animate mode, Alt-drag in both modes, rebuild once then patch, Escape mid-drag, paste dispatch); the randomized test gained a paste/duplicate step (gestures with updates, cancel) in either mode, and its Animate step now checks that Group is refused. Playwright: `tools.spec.ts` (copy from the canvas menu, paste and delete from the layers menu, Alt-drag with pixels and undo) and `animate.spec.ts` (delete in Animate mode with undo; Ctrl+C/V copies a layer with its track).
 
+### Milestone 8 — settled details
+
+Implemented as planned in "Milestone 8 plan" (section 10). What the plan left open or the implementation settled:
+
+**Native (`animate-editor`):**
+
+- **Modules:**
+  - `svg`: `parse`, `SvgImport`, `SvgInfo`, `Placement`, `SvgTarget`, `SvgResult`, `base_name`, `Tx::import_svg`.
+  - `svg::map`: the `Mapper`.
+  - `svg::report`: `Kind`, `Effect`, `ReportItem`.
+  - `svg::dump`: the golden text.
+  - `workspace/import`: target, placement, one undo step, camera.
+- **`usvg` 0.50** with `default-features = false` (no `text`, fonts, `svgz` or `writer`). Images are never loaded: both href resolvers return nothing.
+- **Groups `usvg` makes:** `usvg` wraps an element that has a transform, opacity, clip, mask, filter or blend mode in an anonymous group.
+  - Folded into its one child: the transform whenever the product has no skew; the opacity into a group or a single-paint shape.
+  - The `viewBox` group around the whole file folds into the import group, which therefore carries the `viewBox` scale (for example `scaleX=0.5`).
+- **Generated IDs:** `usvg` makes up clip paths for `<symbol>` and nested `<svg>` viewports (`clipPath1`…). A clip or mask ID names a layer only when it occurs in the source; the XML scan collects the source's IDs.
+- **Report IDs:** for an anonymous wrapper group, the report lists its element's ID.
+- **Report kinds:** the plan's list plus `foreign-object`. The scan counts `<text>`, `<image>` and `<foreignObject>` in the SVG namespace:
+  - not under `display="none"`, and not nested in text or a `foreignObject`;
+  - each element once, even when `<use>` repeats it.
+  - Items list the dropped ones first, then the approximated ones.
+- **Paints:**
+  - A degenerate linear gradient (start = end, or a singular transform) becomes its last stop's color, as SVG paints it.
+  - Stop offsets are clamped so they never decrease.
+  - Stroke widths are multiplied by √|det| of the baked matrix, which is exact under uniform scale.
+- **Nothing to import** (only text, for example) is refused with "Nothing in this SVG can be imported."; the dialog disables Import.
+- **The active artboard:**
+  - An import collects its changes at once, as JSON edits do, so the active artboard follows the new selection before the host queries it.
+  - Undoing an import (or `addArtboard`) into a new artboard detached the active artboard; `Workspace::collect` now falls back to the first artboard.
+- **Insert performance:** inserting copied subtrees (paste, duplicate, import) collects the artboard's IDs once in an `IdPool` and assigns fresh IDs in the same `n` + base-36 order as before. It used to scan the artboard per node: 219 → 9 ms for a 7,571-layer import (native).
+- **`io::next_artboard_position`** is shared by `addArtboard` and the import.
+
+**Boundary (`json`, `EditorApp`):**
+
+- `inspect_svg(bytes, name)`: `SvgInfo` or `{ error }`; edits nothing.
+- `import_svg(bytes, name, options)`:
+  - Options: `{ target: "artboard", artboard? }`, `{ target: "new" }` or `{ target: "point", at: [x, y] }`, plus `paste`. Unknown fields and targets are errors.
+  - Returns `{ info, artboard, node, newArtboard }` or `{ error }`.
+- Undo labels: "Import SVG", "Paste SVG".
+
+**`apps/editor`:**
+
+- **`features/import-svg`:**
+  - `model/import`: the import dialog's pending file, Import SVG… through `openSvgFile`, the target remembered in `animate.importTarget`, and Ctrl/Cmd+Shift+K.
+  - `model/drop`: drops on the viewport.
+  - `ui`: the import dialog, the report list, and Details in the status bar.
+  - The dialog stays mounted when the status message times out.
+- **`shared/engine`:** `Engine.inspectSvg` and `Engine.importSvg`, the store's `lastImport` with topic `import`, and `Status.details`.
+  - Status text: "Imported icon.svg", or "Imported icon.svg; some of it was left out or approximated" with Details. A paste says "Pasted SVG".
+- **`shared/lib`:** `openSvgFile` (shares a picker with `openFile`), `looksLikeSvg`, `isSvgFile`.
+- **`shared/ui`:** shadcn's `radio-group` (its `cn` import pointed at `@/shared/lib`), and `ScrollArea` gained `viewportRef` and `onViewportScroll`.
+- **Copy and paste** moved from `keydown` to the `copy` and `paste` events (`features/edit-structure`; the decision is the pure `lib/paste.ts`, tested with Vitest). A copy that copied nothing leaves the browser's default copy alone.
+- **Drops:** several files are imported in order, one undo step each. A second file dropped on empty canvas lands in the artboard the first one made.
+
+**Performance with large imports** (added at the user's report: a 5,031-path Inkscape export, 7,571 layers, "everything lags"; release build, SwiftShader, long tasks):
+
+| Action | Before | After |
+|---|---|---|
+| Rows mounted with the big group expanded | 5,039 | 40 |
+| Clicking a layer row | 750–2,100 ms | under 50 ms |
+| Clicking the canvas | ~680 ms | under 50 ms |
+| Dragging a shape | ~300 ms per pointer move | ~110 ms for the whole 15-move drag |
+| Import | 445 ms | 94 ms |
+
+- **The layers panel renders only the rows in view:** 28 px rows, 12 rows of overscan, all artboards flattened into one list. `useLayerDrag` now covers every artboard in one hook; `useLayerTrees` reads every artboard's tree in one query.
+- **Context menus:** every row's `SelectionContextMenu` used to compute the structure actions, reading the selected nodes' JSON on every edit. They now mount only while a menu is open.
+- **Debug builds:** `pnpm dev:editor` builds the editor wasm with `--dev`, which is 10–15× slower on the same flows: import 1.5 s, a drag or 30 hover moves about 4 s. Judge performance on a release build (`pnpm build:editor-wasm`, then `pnpm --filter @ani-mate/editor dev`).
+- **Still open:** a hover or selection change redraws all artwork (section 9).
+
+**Measured:**
+
+- **Editor wasm:** 365.8 → **523.1 KB gzipped** (+157.3 KB; 897.4 → 1,248.3 KB raw).
+  - `usvg` alone is +138.8 KB, measured with a probe export before the mapping existed.
+  - Soft budget 2 MB.
+- **Runtime:** unchanged at 152.5 KB. Its wasm is byte-identical to HEAD's (same SHA-256), and `cargo tree -p animate-runtime-wasm --target wasm32-unknown-unknown -i usvg` finds nothing.
+- **Native bench** (`cargo run --release -p animate-editor --example bench`), with a generated SVG of 2,000 paths (226 KB, 2,241 layers):
+  - Parse and map: 12.1 ms median on a quiet machine.
+  - Import plus undo into the 1,000-node document: 62.7 ms before the `IdPool`, 39.1 ms after, measured at 41 % CPU load from other applications (`open` was 2.3× its quiet time in the same run).
+- **The 7,571-layer example in the browser** (release): parse 78–123 ms, import 94 ms, first frame about 100 ms (SwiftShader), a full redraw about 7 ms.
+- **Chrome comparison** (`svg.spec.ts`, four fixtures, three runs in a row): no pixel away from edges above 16/255; mean difference 0.6–0.95/255; 1.0–2.0 % of pixels above 16/255, all at edges.
+- **Visual check** of downloaded real-world files (not committed), next to Chrome at the same scale:
+  - Lucide icons (round caps, `currentColor`), the React logo (negative `viewBox`, rotated stroked ellipses), the US flag (nested `<use>`), the Brazil flag (`<use>` with a clip, text as paths), a Ford Focus drawing (566 layers of gradients) and the 7,571-layer example: no difference away from edges beyond 3 pixels.
+  - Firefox logo: 10 stretched radials, approximated as reported; visibly close.
+  - The SVG tiger has `height` but no `width` or `viewBox`. `usvg` frames it to its content at one unit per pixel, while Chrome's `<img>` scales it into the box; the shapes and paints match.
+
+**Browser test failures under load during this milestone:**
+
+- **Stress test:** it failed on this machine with other applications keeping the CPU at 49–54 %. Run alternately with a build of HEAD in a separate worktree (the runtime wasm has the same SHA-256 in both):
+  - HEAD: median 8.6 and 9.8 ms, p95 23.4 and 21.9 ms;
+  - this milestone: median 9.7 and 10.3 ms, p95 21.3 and 22.6 ms.
+  - So the failures are machine load, as in milestones 6 and 7.
+- **Editor project:** with the default worker count under the same load, one to five tests per run time out at their first step (the editor canvas not visible within 5 s), a different set each run. HEAD does the same (1 and 3 failures in alternating runs; this milestone 4, then 0). With `--workers=2` all 30 pass.
+
+**Tests:**
+
+- **`crates/editor/tests/svg.rs` (9):**
+  - goldens of every `fixtures/svg` file (`<name>.import.golden`, `UPDATE_GOLDEN=1`);
+  - only `masks`, `paints` and `unsupported` report anything;
+  - every fixture into an artboard and as a new artboard: loads, exports, projections fresh, one undo step, undo and redo give back the project file;
+  - targets and placement;
+  - Animate mode;
+  - errors;
+  - IDs and names;
+  - the JSON boundary;
+  - the camera.
+- **Unit tests** in `svg` and `svg::map`:
+  - linear gradients sampled under skew;
+  - radial approximations;
+  - clip union and the overlap rule;
+  - quadratics and closing points;
+  - the scan;
+  - `.svgz` and bad input.
+- **The randomized test** gained an import step (four fixtures, either mode, into an artboard or a new one). It is skipped in documents over 60 layers, so the 4,000-step run stays near 8 s in debug.
+- **Vitest:** `features/edit-structure/lib/paste.test.ts`.
+- **Playwright `svg.spec.ts` (project `editor`, 7 tests):**
+  - the four exact fixtures against Chrome;
+  - the dialog and report with Ctrl+Shift+K, Details and undo;
+  - paste of SVG text against the copy marker;
+  - drops on an artboard, on empty canvas, and of a non-SVG file.
+  - Event coordinates are whole pixels, so drop positions are checked within one screen pixel.
+
 ## 9. Open items
 
 - **WebGL context loss** stays unhandled (Phase 1 §9, left for later by decision). The editor keeps one context open for hours, so this is a real risk there; it shows a reload message, and autosave limits the damage.
-- **`usvg` size** in the editor wasm is unknown until milestone 8.
+- **`usvg` size:** measured in milestone 8, +138.8 KB gzipped. The editor wasm is now 523.1 KB, under the 2 MB soft budget.
+- **Redraws on hover and selection (milestone 8):** a change that only moves the overlay (hover outline, selection) redraws every artboard's artwork. With 5,000 paths that is about 7 ms of draw calls, plus GPU time; under SwiftShader, 60–110 ms per hover change. An artwork render target (redraw the artwork only when the document or camera changes, else composite the cached texture and draw the overlay) would make these constant-time. Section 8 defers this cache to Phase 4/6 unless the budgets are missed. The milestone 9 benchmarks measure it on WebGL2.
 - **GL strokes draw their mesh twice** (section 6.3, milestone 1). The stress test uses Canvas2D, so this is not measured yet; the milestone 9 editor benchmarks run on WebGL2 and will show it.
 - The Phase 1 open items (Chrome's intermittent blit warning, Linux baselines, stress p95) are unchanged.
 
@@ -557,7 +680,7 @@ Each milestone ends with all CI checks green and a visual check in the browser (
 5. ✅ **Drawing tools.** Rectangle and ellipse tools, pen tool and path editing (handle modes, contours), group/ungroup, make clip/release, convert to path, snapping with the R-tree (pixels, objects, artboards), rulers and guides with guide snapping. Plan below; settled details, sizes and tests in "Milestone 5 — settled details" (end of section 8).
 6. ✅ **Animate.** Design/Animate modes, animation list, timeline (track list, key lanes, ruler, playhead, scrubbing, playback, key select/drag/copy, interpolation, frame snapping), Canvas2D parity preview. Plan below; settled details, sizes and tests in "Milestone 6 — settled details" (end of section 8).
 7. ✅ **Curve editor.** Value graph in a Curves panel above the timeline, handle editing, flat-segment box, key drags in time and value, presets (with the easings.net family), interpolation panel. Plan below; settled details, sizes and tests in "Milestone 7 — settled details" (end of section 8).
-8. **SVG import.** `usvg` mapping, gradient transforms, clip paths, import report, paste; size measured; browser comparison against Chrome's SVG rendering.
+8. ✅ **SVG import.** `usvg` mapping, gradient transforms, clip paths, import report, paste; size measured; browser comparison against Chrome's SVG rendering. Plan below; settled details, sizes and tests in "Milestone 8 — settled details" (end of section 8).
 9. **Hardening.** Benchmark document and editor performance tests in CI, the remaining Playwright flows (WYSIWYG check), README roadmap Status and CLAUDE.md updates.
 
 ### Milestone 5 plan — approved
@@ -788,3 +911,196 @@ The milestone 6 menu items keep their values (they are the CSS ones). Basic, CSS
 - **Recommendation:** not now. The Back presets give overshoot with the existing format; an elastic settle can be keyed by hand. Revisit with user demand (Rive and Lottie authors mostly use keyed bounces).
 
 **Not in this milestone:** elastic and bounce (above, unless approved), tangent linking across a key (smooth/auto-Bézier keys whose in and out handles stay aligned), a normalized per-track value view, value snapping, editing a key's time or value in number fields, curves for colors, a speed graph, path morphing and W/H/R animation (v1, decided).
+
+### Milestone 8 plan — approved
+
+Order of work. As before, each step ends with native tests, its boundary, its UI and a look in the browser.
+
+1. **Size probe first.** Add `usvg` 0.50 (the current release) to `animate-editor` with the features below, call `Tree::from_data` from a temporary `editor-wasm` export, build the editor wasm and report the growth before writing the mapping (thresholds under "Size").
+2. **Parsing and mapping** (`animate_editor::svg`, native): `usvg` tree → an import tree plus the report. Fixtures in `fixtures/svg/` with text goldens.
+3. **Import command:** `Tx::import_svg` (one transaction), the `Workspace` entry points (target, placement, selection, camera), JSON and `EditorApp`, the randomized test's import step, the bench.
+4. **App:** `features/import-svg` (menu item, import dialog, drop on the canvas, report dialog), paste through the `paste` event, the shared import helper in `shared/engine`.
+5. **Playwright flows** (with the comparison against Chrome's rendering), a visual check with real-world SVGs, all checks, doc updates.
+
+**Mapping from `usvg`'s tree.** `usvg` resolves CSS (`<style>` classes), `<use>`/`<symbol>`, inherited attributes, units, basic shapes (all arrive as paths), arcs (as cubics), markers (as ordinary paths, so they import as shapes) and `objectBoundingBox` units (paint servers and clip paths arrive in user space). A path carries no transform of its own: an element's `transform` or `opacity` arrives as a group around it.
+
+- **Groups:** a `usvg` group becomes a `group` node with its opacity (group opacity composites the subtree as a layer in both renderers, as SVG does). Groups `usvg` keeps only for a shape's own transform or opacity (no ID, one child path) are folded into that path: the transform always, the opacity only when the path has a single paint (with both fill and stroke, node opacity would differ from SVG's group opacity where they overlap, so the group stays).
+- **Transforms:** each group's matrix is split into the node transform with `geom::decompose` (origin 0, 0). A matrix with skew cannot be a node transform: the group gets the identity and its matrix is pushed into its children, down to paths, where it is baked into the vertices and paints. Non-uniform scale and mirroring stay node transforms, so strokes under them are exact (both renderers stroke in node space; checked with a fixture). A stroke under a baked non-similarity matrix gets width × √|det| and is reported as approximated.
+- **Paths:** each `MoveTo` starts a contour; `LineTo` adds a vertex without handles; `QuadTo` is raised to a cubic (exact); `CubicTo` sets the out and in handles; `Close` closes the contour, merging a last vertex equal to the first into it. Contours with fewer than two points are dropped. Handle modes are inferred as Convert to path does (`path` module). One `path` node per SVG shape, with all of its contours. Open contours with a fill are filled as if closed, in SVG and in both renderers (a fixture checks it).
+- **Fill rule:** `fill-rule` becomes the node's `fillRule`.
+- **Solid paints:** the color with `fill-opacity` or `stroke-opacity` multiplied into its alpha, as `Rgba8`.
+- **Linear gradients:** exact under any affine `gradientTransform` G, skew included: the gradient parameter t(q) = ((G⁻¹q − p₁)·d)/|d|² is affine in q, so start = G·p₁ and end = start + n/|n|², where n = G⁻ᵀd/|d|² is t's gradient. Stop colors are multiplied by `stop-opacity` and the paint's opacity.
+- **Radial gradients:** center = G·c. When G is a similarity (uniform scale, rotation, mirror), radius = r·s, which is exact. Otherwise the radius is r·√|det G| (same area) and the gradient is reported as approximated. A focal point (`fx`/`fy` away from the center, or `fr` > 0) is dropped (the format's radials are centered) and reported.
+- **Spread:** `reflect` and `repeat` become pad (the format's only spread mode) and are reported.
+- **Patterns:** left out and reported. A shape left with no paint at all is not imported.
+- **Strokes:** width, cap (`butt`, `round`, `square`), join (`miter`, `round`, `bevel`; `usvg`'s `miter-clip` becomes `miter` and is reported) and `stroke-miterlimit` map directly. A dash array is dropped (the stroke is drawn solid) and reported. `paint-order: stroke` splits the shape into two nodes with the same contours, the stroke below the fill. This is exact, so it is not reported.
+- **Blend modes:** dropped (drawn normal) and reported. `isolation` is ignored, since it does nothing without blending.
+
+**Clip paths (§6.1, mask-first-child).**
+- A group with `clip-path` becomes a `group` node (with the group's transform and opacity) whose first child is a `path` with `clip: true`, followed by the group's children. The clip's contours are those of the `clipPath`'s children, with the `clipPath`'s transform and each child's transform baked in, in the group's local space. So the clip node has the identity transform and no paints.
+- **One shape:** its `clip-rule` becomes the clip's `fillRule`. This is exact.
+- **Several shapes are merged into one multi-contour clip path** with `nonzero`. A shape whose contours have a negative total signed area is reversed as a whole, so every shape adds positive winding and the result is the union. This is exact when the shapes' bounding boxes don't overlap, or when the overlapping shapes are single contours. Where overlapping shapes have holes (`evenodd`, or contours wound the other way), it is reported as approximated.
+- **Nested clips:** `clip-path` on the `<clipPath>` itself becomes a second clip sibling. Clip siblings intersect (§6.1), so this is exact. `clip-path` on a child inside a `<clipPath>` is ignored and reported.
+- **Clip nesting** deeper than `MAX_CLIP_DEPTH` (64): the innermost clips are dropped and reported.
+- **Empty clip path:** a `clipPath` with nothing in it (for example, only text) hides everything in SVG. The group is imported as a hidden layer.
+
+**Masks.**
+- A mask whose content is only shapes with solid, fully opaque fills (no strokes, gradients, opacity or nested mask; white fills for a luminance mask, any color for an alpha mask) is equivalent to a clip. It becomes a clip sibling, plus a second clip sibling for the mask's region rectangle (`x`, `y`, `width`, `height`; −10 %/120 % by default). This is exact. Figma and Illustrator often write masks this way.
+- Any other mask (alpha or luminance with gradients, partial opacity and so on): the content is imported unmasked, and the mask is reported.
+
+**Content that is not imported.**
+- Filters: the content is imported without the filter, and the filter is reported.
+- Images: dropped and reported.
+- Text and `foreignObject`: dropped and reported. With `text` off, `usvg` skips text silently, so a scan of the XML with `roxmltree` counts these elements, and also external images that `usvg` cannot load. `usvg` re-exports `roxmltree`, so the scan adds no dependency.
+
+**Units, `viewBox` and where the import lands.**
+- `usvg` converts units to px at 96 dpi (`mm`, `pt`, `em` and so on). It folds `viewBox` and `preserveAspectRatio` into a root transform, which is always scale plus translate, so it decomposes. The SVG's size is `Tree::size()`: `width`/`height` in px, or the `viewBox` size when they are missing or percentages. One px is one artboard unit.
+- **The import is always one top-level group**, named after the file without `.svg` ("Pasted SVG" for a paste). It holds the SVG's top-level elements. Its transform is the placement translation composed with the `viewBox` transform.
+- **Into an artboard:** on top of the artboard's root layers, not inside the selected node's group (a clip group there would hide it). The group's center goes to the artboard's center, or to the drop point for a drop. The SVG is not scaled to fit.
+- **As a new artboard:** sized to the SVG's size and named after the file, with a transparent background (an SVG has none), and the group at (0, 0). It is placed right of the other artboards with the 80-unit gap (`addArtboard`'s rule), or with its top-left corner at the drop point for a drop on empty canvas. The camera pans to show it if it is off-screen (not undoable, as with other camera moves).
+- **How the choice is offered:**
+  - **Menu:** the import dialog has two options, "Into ‹active artboard›" and "As a new artboard (W × H)". The last choice is remembered per browser (`localStorage`, `animate.importTarget`). Without any artboard, only the second option exists.
+  - **Drop:** dropping onto an artboard imports into it. Dropping on empty canvas makes a new artboard.
+  - **Paste:** imports into the active artboard, or into a new artboard when the document has none.
+
+**IDs and names.**
+- An element's `id` becomes the node's ID when the loader accepts it and it is free in the artboard. Otherwise the node gets a fresh `n…` ID, as paste does. Content repeated through `<use>` therefore gets fresh IDs after the first copy.
+- The node's name is also the element's `id`, since IDs are never shown as names (§1.1). So the layers panel shows "star" and "background", and elements without an ID stay unnamed ("Path n12"). The top-level group's name is the file name.
+- `data-name` and Inkscape labels are not read in this milestone, because `usvg` does not keep them. Figma writes layer names as IDs already.
+
+**Hidden elements.**
+- `display="none"` (and `<defs>`, unused `<symbol>`) never reach `usvg`'s tree. They are not imported, which matches Chrome, and are not reported.
+- `visibility="hidden"` shapes that have a paint are imported as hidden layers (editor `hidden`: not projected, not exported), so they can be turned on.
+- Shapes with neither fill nor stroke are not imported.
+- `opacity="0"` is imported as it is.
+
+**The import report.**
+- Built in Rust, so the text goldens cover its wording.
+- Same shape for the dry run and the import:
+
+  ```ts
+  type SvgInfo = {
+    name: string;              // "icon.svg", or "Pasted SVG"
+    width: number; height: number;  // the SVG's size in px
+    layers: number;            // layers the import creates
+    items: SvgReportItem[];    // empty: imported exactly
+  };
+  type SvgReportItem = {
+    kind: "text" | "image" | "filter" | "mask" | "pattern" | "dash" | "radial-shape"
+        | "radial-focal" | "spread" | "blend" | "join" | "skewed-stroke"
+        | "clip-union" | "clip-child" | "clip-depth";
+    effect: "dropped" | "approximated";
+    count: number;
+    message: string;   // e.g. "2 text elements were left out: text isn't supported yet."
+    ids: string[];     // up to 5 element IDs, to find them in the source
+  };
+  // import result: { info: SvgInfo, artboard: Key, nodes: Key[] }
+  ```
+
+- **How the app shows it:**
+  - The import dialog lists the items before importing.
+  - After any import, the status bar says "Imported icon.svg", or "Imported icon.svg with 3 changes · Details". Details opens the report dialog: the items grouped into "Left out" and "Approximated", each with its count, message and IDs.
+  - The last report is kept in the change-set store (topic `import`) until the next import.
+  - An SVG that does not parse changes nothing, and `usvg`'s message goes to the status bar as an error.
+
+**Entry points.**
+- **"Import SVG…"** sits in the toolbar's file menu after Open file…, with Ctrl/Cmd+Shift+K (Figma's import shortcut; Ctrl+Shift+I opens DevTools).
+  - The file is chosen with the File System Access picker filtered to `.svg` (`image/svg+xml`), falling back to `<input type="file" accept=".svg,image/svg+xml">`. `shared/lib/files.ts` gains an `openFile` variant taking the picker type.
+  - Then the **import dialog** (shadcn `Dialog`, plus `radio-group` added to `shared/ui`) shows the file name, size, layer count, the report items, the target choice, and Import / Cancel.
+  - The dialog comes from a dry run, `inspect_svg`, which parses and maps without editing. Import parses again, which takes milliseconds and keeps no state between the two calls.
+- **Drop on the canvas:** `dragover` accepts files, and `drop` imports each `.svg` file (by MIME type or extension) at the drop point, one undo step per file. Other files are ignored with a status message ("Only SVG files can be dropped here"). It is a hook in `features/import-svg` that `widgets/viewport` attaches to its element.
+- **Paste of SVG text:** see the next section.
+- `.svgz` is refused with a message, because `svgz` is off (see "Size").
+
+**Paste and the internal clipboard.**
+- Today `useClipboardShortcuts` (`features/edit-structure`) handles Ctrl/Cmd+V on `keydown` and calls `preventDefault`. That also cancels the browser's `paste` event, so the system clipboard is never read.
+- **Change:** listen to the window's `copy` and `paste` events instead of `keydown` for C and V, with the same "not while typing" rule, so fields keep native copy and paste. The `paste` event gives `clipboardData` without a permission prompt in every browser. `navigator.clipboard.readText()` would prompt in Firefox and Safari.
+- **On copy** (layers or keys): the handler copies internally as today. It also writes a marker into the `copy` event's `clipboardData`: type `application/x-animate`, holding a token made per copy in this session.
+- **On paste:**
+  1. If the clipboard holds the marker with the current token, paste internally as today.
+  2. Otherwise, if it holds SVG, import it into the active artboard ("Paste SVG"). SVG means `image/svg+xml`, or `text/plain` whose trimmed text starts with `<svg`, or with `<?xml` or a comment and contains `<svg`.
+  3. Otherwise, paste internally as today (whatever was copied last; nothing if nothing was).
+- **So the most recent copy wins.** Copying SVG text in another app after copying layers here replaces the marker, so the next paste imports the SVG. Copying layers here afterwards replaces the SVG.
+- **Context menus:** their Paste item stays internal-only. There is no `paste` event there, and reading the system clipboard from a menu click would prompt.
+- **FSD:** features must not import each other, so the paste handler cannot call `features/import-svg`. The import call (`importSvg(engine, bytes, options)`) and the last report (topic `import`) live in `shared/engine`. `features/import-svg` owns the menu item, the dialogs and the drop hook, and `widgets/status-bar` shows its Details button.
+
+**Import in Animate mode — recommendation: allowed into an existing artboard, as paste is; a new artboard stays Design-only.**
+- **Why:** an import inserts layers without tracks through `insert_node`, which skips the Design-only check, exactly as paste and duplicate do ("Copy, paste, delete and duplicate — settled details"). It adds no keys and leaves the timeline as it is.
+- Blocking it would also make Ctrl/Cmd+V behave differently for SVG text and for copied layers.
+- A new artboard is refused in Animate mode, as `addArtboard` is:
+  - The dialog's option is disabled with "Switch to Design mode to add artboards".
+  - A drop on empty canvas, or a paste into a document with no artboard, shows that message.
+
+**Undo and selection.**
+- One import is one transaction, labelled "Import SVG" ("Paste SVG" for a paste). It includes the new artboard if there is one.
+- The artboard's projection is rebuilt once through the export path, as for any structural edit.
+- The imported top-level group becomes the selection, and its artboard becomes the active one. Undo removes everything and restores the previous selection.
+
+**Native API.**
+- `animate_editor::svg::parse(bytes, name) -> Result<SvgImport, String>`: `usvg`, the scan, and the mapping. It is pure (no document) and unit-testable.
+- `SvgImport { info: SvgInfo, root: ClipNode }` reuses `clipboard::ClipNode` with no tracks, so insertion goes through `insert_clip` (IDs replaced as for paste).
+- `Tx::import_svg(&SvgImport, Target)`, where `Target` is `Artboard { artboard, center }` or `NewArtboard { at }`.
+- `Workspace::inspect_svg` and `Workspace::import_svg(bytes, name, options)`. Options: target `"artboard"` or `"new"`, an optional screen point for drops, and `paste: bool` for the label.
+- `EditorApp::inspect_svg(bytes: &[u8], name) -> String` and `EditorApp::import_svg(bytes, name, options_json) -> String` (the result, or `{ error }`). A refused edit sets the status, as other commands do.
+- Inputs over 10 MB are refused before parsing. `usvg`'s default nesting limit applies.
+
+**`usvg` features and size.**
+- `usvg = { version = "0.50", default-features = false }`: no `text`, `system-fonts`, `memmap-fonts`, `svgz` or `writer`.
+  - `svgz` would pull in `flate2`.
+  - `writer` writes SVG, which we don't need.
+- What remains: `roxmltree`, `svgtypes`, `simplecss`, `kurbo`, `tiny-skia-path`, `data-url`, `imagesize`, `strict-num`, `siphasher` and `log`. (`pico-args` is only for `usvg`'s binary.)
+- **Expected growth:** 120–250 KB gzipped (editor wasm about 359 → 480–610 KB, under the 2 MB soft budget).
+- **Thresholds:** if the probe in step 1 shows a growth above 400 KB, or a total above 1 MB, I stop and present options with numbers. Options include import in a separate lazily loaded wasm module, or a smaller parser built on `roxmltree` and `svgtypes`.
+- **The runtime does not depend on it:**
+  - `usvg` is a dependency of `animate-editor` only.
+  - `cargo tree -p animate-runtime-wasm -i usvg` must find nothing.
+  - The runtime wasm must stay byte-identical (same SHA-256), at 152.5 KB.
+
+**Performance.** The bench gains an import of a generated SVG with 2,000 paths (parse, map, insert, rebuild), reported as a median; the expectation is tens of ms natively. The visual check times a real-world import in the browser.
+
+**Tests.**
+- **Fixtures** (`fixtures/svg/`, hand-written, small):
+  - `shapes`: rect with `rx`, circle, ellipse, line, polyline, polygon, a path with arcs and quadratics, `mm` units, `viewBox` with `preserveAspectRatio`.
+  - `transforms`: nested, skewed and mirrored transforms; `<symbol>` and `<use>`; CSS classes in `<style>`.
+  - `paints`: opacities; linear gradients in user space and bounding-box units, with a rotated and a non-uniform `gradientTransform`; radials (uniform, skewed, focal); reflect; caps, joins and miter limits; a dash array; `paint-order`.
+  - `clips`: one shape; several shapes, overlapping and not; `objectBoundingBox` clip units; `clip-path` on a `clipPath`; an opaque mask that becomes a clip; a gradient mask that is reported.
+  - `hidden`: `display:none`, `visibility="hidden"`, `opacity="0"`.
+  - `unsupported`: text, an image, a filter, a pattern, a blend mode.
+- **Goldens:** `fixtures/svg/<name>.import.golden` holds the report, then a compact tree dump: one line per node (type, ID, name, transform, opacity, clip, fill rule), one per paint, and contours written as path strings with 3 decimals. `UPDATE_GOLDEN=1` rewrites them.
+- **Per fixture:** importing into an artboard and as a new artboard loads through the normal projection path; undo gives back the project file from before; redo gives back the one after.
+- **Unit tests:**
+  - Linear gradients under skew, checked by sampling t at points before and after conversion.
+  - The radial approximations.
+  - Contour conversion (quadratic elevation, close merging, single-point contours).
+  - Clip union orientation and the overlap rule.
+  - The mask-as-clip rule.
+  - Folding anonymous groups.
+  - ID reuse and replacement.
+- **Workspace tests:** the targets and placement (center, drop point, new artboard and its gap), the Animate-mode rules, the selection, one undo step, the camera pan.
+- **JSON:** `inspect_svg` and `import_svg` results, errors, and refused edits leaving the status.
+- **Randomized test:** a new import step that imports a random fixture (embedded with `include_str!`) into a random artboard, or as a new artboard in Design mode, in either mode. It is checked against fresh builds as before, and its undo and redo are covered by the test's end checks.
+- **Vitest:** the SVG sniffing and the paste decision (marker and token, SVG, fallback).
+- **Playwright `svg.spec.ts`** (project `editor`):
+  - **Comparison with Chrome:** for each fixture without report items (`shapes`, `transforms`, `clips` without the gradient mask, and the exact parts of `paints`, split out as `paints-exact`):
+    - Import through the menu (file input fallback) into a new artboard.
+    - Set its background to white with `setArtboard`, clear the selection, turn the rulers off, and set the camera to zoom 1 at DPR 1.
+    - Screenshot the artboard's rectangle.
+    - Compare it with Chrome drawing the same file in an `<img>` at its size on white, using the parity rule from §6.3: at most 4 pixels above 16/255 away from edges, and a mean difference of at most 1/255.
+  - **Dialog and report:** `unsupported.svg` through the dialog shows the report's items, and Details shows them again after the import.
+  - **Paste:** a dispatched `ClipboardEvent` carrying SVG text imports it. One carrying the marker pastes the copied layers instead.
+  - **Drop:** a dispatched `DragEvent` drops a file onto an artboard and onto empty canvas.
+  - **Undo** of each import.
+  - **If a comparison fails** beyond anti-aliasing (thin strokes, gradient dithering), I stop and present the numbers.
+- **Visual check:** real-world SVGs downloaded to a scratch folder (not committed), each next to Chrome's rendering:
+  - stroke icons with round caps (Lucide or Tabler, MIT);
+  - an icon sprite using `<symbol>` and `<use>`;
+  - a Figma export with clips and masks;
+  - an Illustrator or Inkscape file with CSS classes;
+  - a Wikimedia flag or emblem with gradients and clip paths.
+
+**Not in this milestone:**
+- Text (as outlines it would need fonts), images, filters, dashes, elliptical or focal radial gradients, pattern fills, blend modes.
+- `data-name` and Inkscape labels as layer names.
+- `.svgz`.
+- A drop highlight, and several dropped files as one undo step.
+- SVG export (Phase 4).

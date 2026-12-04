@@ -12,6 +12,7 @@
 //!   per artboard (§1.2).
 //! - [`io`]: open, save (project file) and export (runtime file) (§7).
 //! - [`ChangeSet`]: what changed, for the host (§3).
+//! - [`svg`]: SVG import with `usvg` (§7.1).
 
 mod changes;
 pub mod clipboard;
@@ -28,6 +29,7 @@ pub mod path;
 mod projection;
 pub mod snap;
 mod structure;
+pub mod svg;
 pub mod workspace;
 
 pub use changes::ChangeSet;

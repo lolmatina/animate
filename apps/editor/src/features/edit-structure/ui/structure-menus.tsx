@@ -66,23 +66,31 @@ export function SelectionContextMenu({
   children: ReactNode;
   onOpen?: () => void;
 }) {
-  const groups = useGroups();
   return (
     <ContextMenu onOpenChange={(open) => open && onOpen?.()}>
       <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
       <ContextMenuContent className="w-56" data-testid="selection-menu">
         <ClipboardItems />
-        {groups.map((group, i) => (
-          <div key={i}>
-            <ContextMenuSeparator />
-            {group.map((a) => (
-              <ActionItem key={a.label} action={a} />
-            ))}
-          </div>
-        ))}
+        <StructureItems />
       </ContextMenuContent>
     </ContextMenu>
   );
+}
+
+/**
+ * Group, clip and convert. Mounted only while the menu is open: every layer
+ * row has a menu, and the actions read the selected nodes on every edit.
+ */
+function StructureItems() {
+  const groups = useGroups();
+  return groups.map((group, i) => (
+    <div key={i}>
+      <ContextMenuSeparator />
+      {group.map((a) => (
+        <ActionItem key={a.label} action={a} />
+      ))}
+    </div>
+  ));
 }
 
 /**

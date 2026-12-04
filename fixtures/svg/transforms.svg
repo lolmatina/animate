@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="160" viewBox="0 0 240 160">
+  <!-- CSS classes, <symbol> and <use>, nested, skewed, mirrored and stretched transforms. -->
+  <style>
+    .brand { fill: #e11d48; }
+    .outline { fill: none; stroke: #0f172a; stroke-width: 3; }
+  </style>
+  <defs>
+    <symbol id="star" viewBox="0 0 20 20">
+      <path class="brand" d="M10 1 L12.6 7 L19 7.6 L14.2 11.9 L15.6 18.2 L10 14.9 L4.4 18.2 L5.8 11.9 L1 7.6 L7.4 7 Z"/>
+    </symbol>
+  </defs>
+  <use id="star-a" href="#star" x="10" y="10" width="40" height="40"/>
+  <use id="star-b" href="#star" x="60" y="10" width="40" height="40" transform="rotate(15 80 30)"/>
+  <g id="nested" transform="translate(160 40) rotate(30)">
+    <g transform="scale(1.5)">
+      <rect id="sq" x="-10" y="-10" width="20" height="20" class="brand"/>
+      <rect class="outline" x="-14" y="-14" width="28" height="28"/>
+    </g>
+  </g>
+  <g id="skewed" transform="translate(30 85) skewX(-20)">
+    <rect id="para" width="60" height="50" fill="#0ea5e9"/>
+  </g>
+  <g id="mirror" transform="translate(220 90) scale(-1 1)">
+    <path id="arrow" d="M0 0 L25 15 L0 30 Z" fill="#22c55e" stroke="#14532d" stroke-width="2" stroke-linejoin="round"/>
+  </g>
+  <g id="stretch" transform="translate(140 135) scale(2 0.75)">
+    <circle id="ring" r="14" fill="none" stroke="#f97316" stroke-width="4"/>
+  </g>
+</svg>

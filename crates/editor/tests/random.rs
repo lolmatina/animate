@@ -16,7 +16,35 @@ use proptest::prelude::*;
 type Step = (u8, u32, u32, f32);
 
 /// Kinds of steps.
-const KINDS: u8 = 19;
+const KINDS: u8 = 20;
+
+/// SVG fixtures for the import step, parsed once.
+fn imports() -> &'static [svg::SvgImport] {
+    static IMPORTS: std::sync::OnceLock<Vec<svg::SvgImport>> = std::sync::OnceLock::new();
+    IMPORTS.get_or_init(|| {
+        [
+            (
+                "clips.svg",
+                &include_bytes!("../../../fixtures/svg/clips.svg")[..],
+            ),
+            (
+                "hidden.svg",
+                include_bytes!("../../../fixtures/svg/hidden.svg"),
+            ),
+            (
+                "masks.svg",
+                include_bytes!("../../../fixtures/svg/masks.svg"),
+            ),
+            (
+                "transforms.svg",
+                include_bytes!("../../../fixtures/svg/transforms.svg"),
+            ),
+        ]
+        .iter()
+        .map(|(name, bytes)| svg::parse(bytes, name).unwrap())
+        .collect()
+    })
+}
 
 fn live_nodes(editor: &Editor) -> Vec<NodeKey> {
     let doc = editor.doc();
@@ -456,6 +484,40 @@ fn step(editor: &mut Editor, (kind, a, b, x): Step) -> Option<bool> {
                         }
                     })
             };
+            editor.set_mode(EditMode::Design);
+            result
+        }
+        18 => {
+            // SVG import into an artboard or a new one, in either mode (a
+            // new artboard is refused in Animate mode). Skipped in large
+            // documents, so long runs stay fast (every step rebuilds every
+            // projection to compare).
+            if nodes.len() > 60 {
+                return None;
+            }
+            let import = &imports()[a as usize % imports().len()];
+            if let (0, Some(&artboard)) = (b % 2, artboards.first()) {
+                let animation = editor
+                    .doc()
+                    .artboard(artboard)
+                    .unwrap()
+                    .animations
+                    .first()
+                    .copied();
+                editor.set_mode(EditMode::Animate { animation, time: x });
+            }
+            let placement = match pick(&artboards, a).filter(|_| b % 3 != 0) {
+                Some(artboard) => svg::Placement::Artboard {
+                    artboard,
+                    center: [x * 200.0, 50.0],
+                },
+                None => svg::Placement::NewArtboard {
+                    position: [x * 900.0, 300.0],
+                },
+            };
+            let result = editor.apply("Import SVG", |tx| {
+                tx.import_svg(import, placement).map(drop)
+            });
             editor.set_mode(EditMode::Design);
             result
         }

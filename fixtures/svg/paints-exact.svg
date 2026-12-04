@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="260">
+  <!-- Paints that import exactly: solid colors with opacity, linear gradients in user space,
+       bounding-box units and under a skewed gradientTransform, centered radials under
+       uniform scale, caps, joins, miter limits, group opacity and paint-order. -->
+  <defs>
+    <linearGradient id="user" gradientUnits="userSpaceOnUse" x1="10" y1="10" x2="110" y2="10">
+      <stop offset="0" stop-color="#1d4ed8"/>
+      <stop offset="0.5" stop-color="#22d3ee"/>
+      <stop offset="1" stop-color="#fde047"/>
+    </linearGradient>
+    <linearGradient id="bbox" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#be123c"/>
+      <stop offset="1" stop-color="#fb923c"/>
+    </linearGradient>
+    <linearGradient id="sheared" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="40" y2="0"
+        gradientTransform="translate(130 10) skewX(30) rotate(20)">
+      <stop offset="0" stop-color="#065f46"/>
+      <stop offset="1" stop-color="#a7f3d0"/>
+    </linearGradient>
+    <radialGradient id="round" gradientUnits="userSpaceOnUse" cx="55" cy="130" r="40">
+      <stop offset="0" stop-color="#fef3c7"/>
+      <stop offset="1" stop-color="#b45309"/>
+    </radialGradient>
+    <radialGradient id="square" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0.2" stop-color="#ede9fe"/>
+      <stop offset="1" stop-color="#6d28d9"/>
+    </radialGradient>
+  </defs>
+  <rect id="user-rect" x="10" y="10" width="100" height="60" fill="url(#user)"/>
+  <rect id="sheared-rect" x="120" y="10" width="110" height="60" fill="url(#sheared)"/>
+  <circle id="sun" cx="55" cy="130" r="40" fill="url(#round)"/>
+  <rect id="square-rect" x="105" y="95" width="70" height="70" fill="url(#square)"/>
+  <rect id="bbox-rect" x="185" y="85" width="50" height="90" fill="url(#bbox)"/>
+  <ellipse id="veil" cx="140" cy="130" rx="60" ry="12" fill="#0f172a" fill-opacity="0.4"/>
+  <polyline id="miter" points="15,245 40,195 65,245" fill="none" stroke="#0f766e" stroke-width="10"
+      stroke-opacity="0.6"/>
+  <path id="bevel" d="M 85 245 L 105 195 L 125 245" fill="none" stroke="#9333ea" stroke-width="10"
+      stroke-linecap="square" stroke-linejoin="bevel"/>
+  <g id="faded" opacity="0.6">
+    <rect id="badge" x="150" y="195" width="70" height="45" rx="8" fill="#facc15" stroke="#1e293b"
+        stroke-width="8" paint-order="stroke"/>
+  </g>
+</svg>

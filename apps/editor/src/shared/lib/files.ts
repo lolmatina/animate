@@ -40,6 +40,11 @@ const OPENABLE: FilePickerType = {
   accept: { "application/json": [".animate", ".anim", ".json"] },
 };
 
+const SVG_FILE: FilePickerType = {
+  description: "SVG image",
+  accept: { "image/svg+xml": [".svg"] },
+};
+
 export interface OpenedFile {
   name: string;
   text: string;
@@ -47,19 +52,30 @@ export interface OpenedFile {
   handle?: FileHandle;
 }
 
+/** A file read as bytes (SVG import). */
+export interface OpenedBytes {
+  name: string;
+  bytes: Uint8Array;
+}
+
 function isAbort(err: unknown): boolean {
   return err instanceof DOMException && err.name === "AbortError";
 }
 
-/** Asks for a project or runtime file. Null when the user cancels. */
-export async function openFile(): Promise<OpenedFile | null> {
+/**
+ * Asks for one file: the File System Access picker, else `<input
+ * type="file">` with `accept`. Null when the user cancels.
+ */
+async function pickFile(
+  type: FilePickerType,
+  accept: string,
+): Promise<{ file: File; handle?: FileHandle } | null> {
   const show = picker().showOpenFilePicker;
   if (show) {
     try {
-      const [handle] = await show.call(window, { types: [OPENABLE] });
+      const [handle] = await show.call(window, { types: [type] });
       if (!handle) return null;
-      const file = await handle.getFile();
-      return { name: file.name, text: await file.text(), handle };
+      return { file: await handle.getFile(), handle };
     } catch (err) {
       if (isAbort(err)) return null;
       throw err;
@@ -68,14 +84,28 @@ export async function openFile(): Promise<OpenedFile | null> {
   return new Promise((resolve) => {
     const input = document.createElement("input");
     input.type = "file";
-    input.accept = ".animate,.anim,.json,application/json";
-    input.addEventListener("change", async () => {
+    input.accept = accept;
+    input.addEventListener("change", () => {
       const file = input.files?.[0];
-      resolve(file ? { name: file.name, text: await file.text() } : null);
+      resolve(file ? { file } : null);
     });
     input.addEventListener("cancel", () => resolve(null));
     input.click();
   });
+}
+
+/** Asks for a project or runtime file. Null when the user cancels. */
+export async function openFile(): Promise<OpenedFile | null> {
+  const picked = await pickFile(OPENABLE, ".animate,.anim,.json,application/json");
+  if (!picked) return null;
+  return { name: picked.file.name, text: await picked.file.text(), handle: picked.handle };
+}
+
+/** Asks for an SVG file. Null when the user cancels. */
+export async function openSvgFile(): Promise<OpenedBytes | null> {
+  const picked = await pickFile(SVG_FILE, ".svg,image/svg+xml");
+  if (!picked) return null;
+  return { name: picked.file.name, bytes: new Uint8Array(await picked.file.arrayBuffer()) };
 }
 
 /** How a save went. */

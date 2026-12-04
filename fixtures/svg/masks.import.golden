@@ -1,0 +1,26 @@
+masks.svg 240 x 120, 9 layers
+dropped mask x2: 2 masks ignored: the masked layers are imported unmasked. ["faded", "ghost"]
+dropped clip-child x1: 1 clip-path on shapes inside a clipPath ignored. []
+approximated clip-union x1: 1 clip path with overlapping shapes that have holes: merged approximately. ["ring-and-bar"]
+
+group "masks"
+  path #faded "faded"
+    fill #1D4ED8
+    M 10 10 L 70 10 L 70 70 L 10 70 Z
+  path #ghost "ghost"
+    fill #DC2626
+    M 80 10 L 140 10 L 140 70 L 80 70 Z
+  group
+    path #ring-and-bar "ring-and-bar" clip
+      M 150 10 L 210 10 L 210 70 L 150 70 Z
+      M 165 25 L 165 55 L 195 55 L 195 25 Z
+      M 140 35 L 230 35 L 230 45 L 140 45 Z
+    path #window "window"
+      fill #16A34A
+      M 140 0 L 240 0 L 240 80 L 140 80 Z
+  group
+    path #parent "parent" clip
+      M 10 80 L 70 80 L 70 110 L 10 110 Z
+    path #nested "nested"
+      fill #9333EA
+      M 0 75 L 80 75 L 80 115 L 0 115 Z

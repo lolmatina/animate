@@ -1,0 +1,19 @@
+unsupported.svg 200 x 120, 5 layers
+dropped text x2: 2 text elements left out: text isn't supported yet. ["title", "caption"]
+dropped foreign-object x1: 1 foreignObject element left out (HTML content). []
+dropped image x1: 1 image left out: images aren't supported yet. ["photo"]
+dropped filter x1: 1 filter left out (blurs, shadows and other effects); the layers are imported without them. ["lifted"]
+dropped pattern x2: 2 pattern paints left out. ["dotted", "dotted-outline"]
+dropped blend x1: 1 blend mode left out: drawn normal. ["blend"]
+
+group "unsupported"
+  group #lifted "lifted"
+    path #card "card"
+      fill #E2E8F0
+      M 16 30 L 84 30 C 87.314 30 90 32.686 90 36 L 90 64 C 90 67.314 87.314 70 84 70 L 16 70 C 12.686 70 10 67.314 10 64 L 10 36 C 10 32.686 12.686 30 16 30 Z
+  path #dotted-outline "dotted-outline"
+    stroke #0F172A width=1 Butt Miter miter=4
+    M 150 85 L 190 85 L 190 115 L 150 115 Z
+  path #blend "blend"
+    fill #F43F5E
+    M 65 90 C 65 98.284 58.284 105 50 105 C 41.716 105 35 98.284 35 90 C 35 81.716 41.716 75 50 75 C 58.284 75 65 81.716 65 90 Z

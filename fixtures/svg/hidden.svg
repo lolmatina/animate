@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80">
+  <!-- display:none is not imported; visibility:hidden becomes a hidden layer; opacity 0 is kept;
+       a shape with neither fill nor stroke is not imported. -->
+  <rect id="gone" width="40" height="40" fill="red" display="none"/>
+  <g style="display: none"><circle id="gone-too" cx="60" cy="40" r="10"/></g>
+  <rect id="invisible" x="10" y="10" width="30" height="30" fill="#2563eb" visibility="hidden"/>
+  <rect id="clear" x="50" y="10" width="30" height="30" fill="#16a34a" opacity="0"/>
+  <rect id="empty" x="10" y="45" width="30" height="30" fill="none"/>
+  <rect id="shown" x="85" y="45" width="30" height="30" fill="#f59e0b"/>
+</svg>

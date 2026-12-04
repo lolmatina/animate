@@ -2,6 +2,7 @@ import { ChevronDown } from "lucide-react";
 import { useNavigate } from "react-router";
 
 import { useExportRuntime } from "@/features/export-runtime";
+import { chooseSvgFile } from "@/features/import-svg";
 import { useOpenProjectFile, useSaveProjectFile } from "@/features/open-save-project";
 import { useEngine } from "@/shared/engine";
 import {
@@ -16,7 +17,7 @@ import {
 
 const MOD = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+";
 
-/** The app menu: projects, open, save, export. */
+/** The app menu: projects, open, import, save, export. */
 export function FileMenu({ projectId, projectName }: { projectId: string; projectName: string }) {
   const engine = useEngine();
   const navigate = useNavigate();
@@ -44,6 +45,10 @@ export function FileMenu({ projectId, projectName }: { projectId: string; projec
         >
           Open file…
           <DropdownMenuShortcut>{MOD}O</DropdownMenuShortcut>
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => void chooseSvgFile(engine)}>
+          Import SVG…
+          <DropdownMenuShortcut>{MOD}Shift+K</DropdownMenuShortcut>
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={() => void save()}>
           Save to file

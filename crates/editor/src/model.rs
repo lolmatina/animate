@@ -550,12 +550,52 @@ impl Document {
             .expect("some id is free")
     }
 
+    /// The IDs used by the artboard's nodes and animations, for inserting
+    /// many nodes without a scan per node.
+    pub(crate) fn id_pool(&self, artboard: ArtboardKey) -> IdPool {
+        let used = self
+            .preorder(artboard)
+            .iter()
+            .map(|&n| self.nodes[n].data.id.clone())
+            .chain(
+                self.artboards[artboard]
+                    .animations
+                    .iter()
+                    .map(|&a| self.animations[a].data.id.clone()),
+            )
+            .collect();
+        IdPool { used, next: 0 }
+    }
+
     /// An artboard ID not used by another attached artboard.
     pub fn unused_artboard_id(&self) -> String {
         (1u64..)
             .map(|n| format!("ab{}", base36(n)))
             .find(|id| self.artboards().all(|(_, a)| a.data.id != *id))
             .expect("some id is free")
+    }
+}
+
+/// An artboard's taken IDs while nodes are inserted (paste, import).
+pub(crate) struct IdPool {
+    used: std::collections::HashSet<String>,
+    next: u64,
+}
+
+impl IdPool {
+    /// `id` when it is free, else the first free `n…` ID (as
+    /// [`Document::unused_id`] picks); taken from now on either way.
+    pub fn claim(&mut self, id: &str) -> String {
+        if !id.is_empty() && self.used.insert(id.to_owned()) {
+            return id.to_owned();
+        }
+        loop {
+            self.next += 1;
+            let candidate = format!("n{}", base36(self.next));
+            if self.used.insert(candidate.clone()) {
+                return candidate;
+            }
+        }
     }
 }
 

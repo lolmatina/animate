@@ -2,13 +2,16 @@ export {
   baseName,
   fileName,
   openFile,
+  openSvgFile,
   PROJECT_FILE,
   RUNTIME_FILE,
   saveFile,
   type FileHandle,
+  type OpenedBytes,
   type OpenedFile,
   type SaveResult,
 } from "./files";
+export { isSvgFile, looksLikeSvg } from "./svg";
 export {
   IndexedDbProjectStore,
   projectStore,

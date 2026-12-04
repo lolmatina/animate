@@ -98,11 +98,23 @@ impl Tx<'_> {
         mut data: NodeData,
     ) -> Result<NodeKey> {
         self.live_artboard(artboard)?;
-        if let Some(p) = parent {
-            self.check_parent(artboard, p)?;
-        }
         if data.id.is_empty() || self.id_taken(artboard, &data.id, None) {
             data.id = self.doc.unused_id(artboard, "n");
+        }
+        self.attach_new_node(artboard, parent, index, data)
+    }
+
+    /// Adds a node whose ID the caller has made unique in the artboard (with
+    /// an [`IdPool`]), in a live artboard.
+    pub(crate) fn attach_new_node(
+        &mut self,
+        artboard: ArtboardKey,
+        parent: Option<NodeKey>,
+        index: usize,
+        data: NodeData,
+    ) -> Result<NodeKey> {
+        if let Some(p) = parent {
+            self.check_parent(artboard, p)?;
         }
         check_node(&data)?;
         let key = self.doc.nodes.insert(Node {

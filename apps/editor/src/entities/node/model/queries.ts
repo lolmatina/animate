@@ -11,3 +11,12 @@ export function useNode(key: Key): NodeInfo | null {
 export function useLayers(artboard: Key): Layer[] | null {
   return useQuery<Layer[] | null>(`layers:${artboard}`, artboard, (app) => app.layers(artboard));
 }
+
+/** The node trees of several artboards, in order (null for one that is gone). */
+export function useLayerTrees(artboards: readonly Key[]): (Layer[] | null)[] {
+  return useQuery<(Layer[] | null)[]>(
+    artboards.map((a) => `layers:${a}`),
+    artboards.join(","),
+    (app) => `[${artboards.map((a) => app.layers(a)).join(",")}]`,
+  );
+}

@@ -40,6 +40,7 @@ export { KeyToggle, type KeyToggleProps } from "./key-toggle";
 export { Label } from "./label";
 export { NumberField, type NumberFieldProps } from "./number-field";
 export { PanelSection } from "./panel-section";
+export { RadioGroup, RadioGroupItem } from "./radio-group";
 export {
   Select,
   SelectContent,

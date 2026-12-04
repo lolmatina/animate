@@ -1,0 +1,36 @@
+transforms.svg 240 x 160, 17 layers
+
+group "transforms"
+  group #star-a "star-a"
+    path clip
+      M 10 10 L 50 10 L 50 50 L 10 50 Z
+    path x=10 y=10 scaleX=2 scaleY=2
+      fill #E11D48
+      M 10 1 L 12.6 7 L 19 7.6 L 14.2 11.9 L 15.6 18.2 L 10 14.9 L 4.4 18.2 L 5.8 11.9 L 1 7.6 L 7.4 7 Z
+  group #star-b "star-b" x=10.491 y=-19.683 rotation=15
+    path clip
+      M 60 10 L 100 10 L 100 50 L 60 50 Z
+    path x=60 y=10 scaleX=2 scaleY=2
+      fill #E11D48
+      M 10 1 L 12.6 7 L 19 7.6 L 14.2 11.9 L 15.6 18.2 L 10 14.9 L 4.4 18.2 L 5.8 11.9 L 1 7.6 L 7.4 7 Z
+  group #nested "nested" x=160 y=40 rotation=30
+    group scaleX=1.5 scaleY=1.5
+      path #sq "sq"
+        fill #E11D48
+        M -10 -10 L 10 -10 L 10 10 L -10 10 Z
+      path
+        stroke #0F172A width=3 Butt Miter miter=4
+        M -14 -14 L 14 -14 L 14 14 L -14 14 Z
+  group #skewed "skewed"
+    path #para "para"
+      fill #0EA5E9
+      M 30 85 L 90 85 L 71.801 135 L 11.801 135 Z
+  group #mirror "mirror" x=220 y=90 rotation=180 scaleY=-1
+    path #arrow "arrow"
+      fill #22C55E
+      stroke #14532D width=2 Butt Round miter=4
+      M 0 0 L 25 15 L 0 30 Z
+  group #stretch "stretch" x=140 y=135 scaleX=2 scaleY=0.75
+    path #ring "ring"
+      stroke #F97316 width=4 Butt Miter miter=4
+      M 14 0 C 14 7.732 7.732 14 0 14 C -7.732 14 -14 7.732 -14 0 C -14 -7.732 -7.732 -14 0 -14 C 7.732 -14 14 -7.732 14 0 Z

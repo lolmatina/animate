@@ -12,6 +12,7 @@ pub mod animate;
 mod draw;
 pub mod graph;
 mod guides;
+mod import;
 mod pen;
 pub mod rulers;
 pub mod timeline;
@@ -509,6 +510,17 @@ impl Workspace {
             }
             self.curves_selection_changed();
         }
+        // An undo can detach the active artboard (one added or imported):
+        // fall back to the first.
+        let doc = self.editor.doc();
+        let stale = doc
+            .meta
+            .active_artboard
+            .is_some_and(|a| !doc.artboard(a).is_some_and(|a| a.attached));
+        if stale {
+            let first = doc.artboards().next().map(|(k, _)| k);
+            self.editor.meta_mut().active_artboard = first;
+        }
         if self
             .hover
             .is_some_and(|h| !self.editor.doc().is_live_node(h))
@@ -606,7 +618,13 @@ impl Workspace {
                 .map(|(_, a)| artboard_rect(a))
                 .reduce(|a, b| a.union(&b))
         });
-        let Some(b) = bounds else { return };
+        if let Some(b) = bounds {
+            self.fit_rect(b);
+        }
+    }
+
+    /// Fits a canvas rectangle in the viewport (zoom at most 4).
+    fn fit_rect(&mut self, b: Rect) {
         let [vw, vh] = self.viewport;
         let (w, h) = (b.width().max(1.0), b.height().max(1.0));
         let zoom = ((vw - 2.0 * FIT_MARGIN) / w)

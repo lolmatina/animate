@@ -1,0 +1,10 @@
+units.svg 188.976 x 113.386, 3 layers
+
+group "units" y=18.898 scaleX=1.89 scaleY=1.89
+  path #box "box"
+    fill #E0F2FE
+    stroke #0369A1 width=0.667 Butt Miter miter=4
+    M 0 0 L 100 0 L 100 40 L 0 40 Z
+  path #mark "mark"
+    fill #0284C7
+    M 87.795 20 C 87.795 40.874 70.874 57.795 50 57.795 C 29.126 57.795 12.205 40.874 12.205 20 C 12.205 -0.874 29.126 -17.795 50 -17.795 C 70.874 -17.795 87.795 -0.874 87.795 20 Z

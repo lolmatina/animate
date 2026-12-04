@@ -2,6 +2,7 @@ import { useEffect } from "react";
 
 import { useSelection } from "@/entities/selection";
 import { useAutosaveState, type AutosaveState } from "@/features/autosave";
+import { ImportReportButton } from "@/features/import-svg";
 import { useEngine, useStatus } from "@/shared/engine";
 import { cn } from "@/shared/lib";
 
@@ -38,10 +39,12 @@ export function StatusBar() {
     <footer className="flex h-6 shrink-0 items-center gap-4 border-t px-3 text-[11px] text-muted-foreground">
       <span
         role="status"
-        className={cn("min-w-0 flex-1 truncate", status?.error ? "text-amber-400" : "text-foreground")}
+        className={cn("min-w-0 truncate", status?.error ? "text-amber-400" : "text-foreground")}
       >
         {status?.text}
       </span>
+      <ImportReportButton shown={status?.details === "import"} />
+      <span className="flex-1" />
       {count > 0 && <span>{count === 1 ? "1 layer" : `${count} layers`} selected</span>}
       <span
         data-testid="autosave"

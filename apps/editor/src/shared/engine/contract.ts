@@ -265,6 +265,58 @@ export interface Guide {
   position: number;
 }
 
+/** One line of an SVG import's report: what was left out or approximated. */
+export interface SvgReportItem {
+  kind:
+    | "text"
+    | "foreign-object"
+    | "image"
+    | "filter"
+    | "mask"
+    | "pattern"
+    | "dash"
+    | "blend"
+    | "clip-child"
+    | "clip-depth"
+    | "radial-shape"
+    | "radial-focal"
+    | "spread"
+    | "join"
+    | "skewed-stroke"
+    | "clip-union";
+  effect: "dropped" | "approximated";
+  count: number;
+  message: string;
+  /** Up to five element IDs, to find them in the source. */
+  ids: string[];
+}
+
+/** What an SVG import creates, and its report (empty when exact). */
+export interface SvgInfo {
+  /** The file name, or "Pasted SVG". */
+  name: string;
+  width: number;
+  height: number;
+  /** Layers the import creates, the top-level group included. */
+  layers: number;
+  items: SvgReportItem[];
+}
+
+/** Where an SVG import goes. */
+export type SvgTarget =
+  | { target: "artboard"; artboard?: Key }
+  | { target: "new" }
+  /** A drop at a canvas point (CSS px). */
+  | { target: "point"; at: [number, number] };
+
+export interface SvgImportResult {
+  info: SvgInfo;
+  artboard: Key;
+  /** The imported group. */
+  node: Key;
+  newArtboard: boolean;
+}
+
 /** What changed since the last call (design doc §3). */
 export interface ChangeSet {
   artboardList: boolean;

@@ -1,0 +1,33 @@
+paints.svg 240 x 160, 9 layers
+dropped dash x1: Dashes left out on 1 stroke: drawn solid. ["dashed"]
+approximated radial-shape x1: 1 radial gradient stretched or skewed: drawn as a circle of the same area. ["wide"]
+approximated radial-focal x1: 1 radial gradient with a focal point: drawn centered. ["lamp"]
+approximated spread x2: 2 gradients with reflect or repeat: drawn with pad. ["waves", "stripes"]
+approximated join x1: 1 miter-clip join drawn as miter. ["clipped-join"]
+approximated skewed-stroke x1: 1 stroke under a skew or stretch: drawn with an average width. ["tilted"]
+
+group "paints"
+  path #wide "wide"
+    fill radial (70 40) r=42.426 [0 #FFF7ED, 1 #C2410C]
+    M 10 10 L 130 10 L 130 70 L 10 70 Z
+  path #lamp "lamp"
+    fill radial (190 40) r=30 [0 #ECFEFF, 1 #0E7490]
+    M 220 40 C 220 56.569 206.569 70 190 70 C 173.431 70 160 56.569 160 40 C 160 23.431 173.431 10 190 10 C 206.569 10 220 23.431 220 40 Z
+  path #waves "waves"
+    fill linear (10 80) -> (35 80) [0 #4338CA, 1 #C7D2FE]
+    M 10 80 L 110 80 L 110 110 L 10 110 Z
+  path #stripes "stripes"
+    fill linear (10 115) -> (30 115) [0 #15803D, 1 #BBF7D0]
+    M 10 115 L 110 115 L 110 145 L 10 145 Z
+  path #dashed "dashed"
+    fill #000000
+    stroke #111827 width=4 Butt Miter miter=4
+    M 130 90 L 230 90
+  path #clipped-join "clipped-join"
+    stroke #BE185D width=6 Butt Miter miter=4
+    M 130 150 L 150 110 L 170 150
+  group #sheared "sheared"
+    path #tilted "tilted"
+      fill #FDE68A
+      stroke #92400E width=3 Butt Miter miter=4
+      M 185 110 L 215 110 L 228.989 140 L 198.989 140 Z

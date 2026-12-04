@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="200" height="120">
+  <!-- Content that is left out: text, an image, foreignObject, a filter, a pattern paint
+       and a blend mode. The shapes around them import. -->
+  <defs>
+    <filter id="shadow"><feDropShadow dx="2" dy="2" stdDeviation="2"/></filter>
+    <pattern id="dots" width="10" height="10" patternUnits="userSpaceOnUse">
+      <circle cx="5" cy="5" r="2" fill="#475569"/>
+    </pattern>
+  </defs>
+  <text id="title" x="10" y="20" font-size="14">Hello</text>
+  <text id="caption" x="10" y="110">World</text>
+  <image id="photo" x="120" y="10" width="60" height="40"
+      href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="/>
+  <foreignObject x="120" y="60" width="60" height="20">
+    <div xmlns="http://www.w3.org/1999/xhtml">HTML</div>
+  </foreignObject>
+  <g id="lifted" filter="url(#shadow)">
+    <rect id="card" x="10" y="30" width="80" height="40" rx="6" fill="#e2e8f0"/>
+  </g>
+  <rect id="dotted" x="100" y="85" width="40" height="30" fill="url(#dots)"/>
+  <rect id="dotted-outline" x="150" y="85" width="40" height="30" fill="url(#dots)" stroke="#0f172a"/>
+  <circle id="blend" cx="50" cy="90" r="15" fill="#f43f5e" style="mix-blend-mode: multiply"/>
+</svg>

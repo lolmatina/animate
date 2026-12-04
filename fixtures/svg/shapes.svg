@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="200" height="150" viewBox="0 0 400 300">
+  <!-- Basic shapes, arcs, quadratics and smooth curves under a viewBox scale of 0.5. -->
+  <rect id="card" x="20" y="20" width="160" height="110" rx="24" fill="#2563eb"/>
+  <circle id="dot" cx="280" cy="75" r="55" fill="#f59e0b"/>
+  <polygon id="tri" points="300,20 380,130 220,130" fill="#7c3aed" fill-opacity="0.5"/>
+  <ellipse id="oval" cx="110" cy="235" rx="80" ry="45" fill="#10b981"/>
+  <path id="blob" d="M 30 160 Q 60 130 90 160 T 150 160 A 30 30 0 0 1 150 200 C 120 230 60 230 30 200 S 10 170 30 160 Z" fill="#ef4444"/>
+  <line id="rule" x1="200" y1="165" x2="380" y2="165" stroke="#111827" stroke-width="8"/>
+  <polyline id="zigzag" points="210,280 245,200 280,280 315,200 350,280" fill="none" stroke="#db2777" stroke-width="10" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

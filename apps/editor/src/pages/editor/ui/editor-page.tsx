@@ -6,6 +6,7 @@ import { useProjectMeta } from "@/entities/project";
 import { useAutosave } from "@/features/autosave";
 import { useClipboardShortcuts, useStructureShortcuts } from "@/features/edit-structure";
 import { useExportShortcut } from "@/features/export-runtime";
+import { ImportSvgDialog, useImportSvgShortcut } from "@/features/import-svg";
 import { useProjectFileShortcuts } from "@/features/open-save-project";
 import { usePlaybackShortcuts } from "@/features/playback";
 import { useShortcuts } from "@/features/shortcuts";
@@ -53,6 +54,7 @@ function Workspace({ id }: { id: string }) {
   useApplyViewOptions();
   useProjectFileShortcuts(id, name);
   useExportShortcut(name);
+  useImportSvgShortcut();
   const animate = useAnimate();
   const view = useViewOptions();
   useEffect(() => {
@@ -110,6 +112,7 @@ function Workspace({ id }: { id: string }) {
         </SidePanel>
       )}
       <StatusBar />
+      <ImportSvgDialog />
     </div>
   );
 }

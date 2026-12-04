@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="160">
+  <!-- Clip paths that import exactly: one shape, several shapes apart, objectBoundingBox
+       units, a clip-path on a clipPath, clip-rule evenodd, and an opaque mask. -->
+  <defs>
+    <clipPath id="circle"><circle cx="50" cy="50" r="40"/></clipPath>
+    <clipPath id="bars">
+      <rect x="110" y="10" width="20" height="80"/>
+      <rect x="140" y="10" width="20" height="80"/>
+      <rect x="170" y="10" width="20" height="80" transform="rotate(10 180 50)"/>
+    </clipPath>
+    <clipPath id="bbox" clipPathUnits="objectBoundingBox">
+      <ellipse cx="0.5" cy="0.5" rx="0.5" ry="0.3"/>
+    </clipPath>
+    <clipPath id="outer"><rect x="10" y="100" width="100" height="50"/></clipPath>
+    <clipPath id="inner" clip-path="url(#outer)"><circle cx="60" cy="125" r="35"/></clipPath>
+    <clipPath id="ring">
+      <path clip-rule="evenodd" d="M130 100 h60 v50 h-60 Z M145 110 h30 v30 h-30 Z"/>
+    </clipPath>
+    <mask id="plain"><rect x="200" y="100" width="30" height="50" fill="white"/></mask>
+  </defs>
+  <g id="lens" clip-path="url(#circle)">
+    <rect width="100" height="100" fill="#3b82f6"/>
+    <path d="M0 0 L100 100" stroke="#f8fafc" stroke-width="12"/>
+  </g>
+  <g id="blinds" clip-path="url(#bars)">
+    <rect x="100" y="0" width="100" height="100" fill="#ef4444"/>
+  </g>
+  <rect id="eye" x="195" y="10" width="40" height="80" fill="#10b981" clip-path="url(#bbox)"/>
+  <rect id="both" x="0" y="95" width="120" height="65" fill="#a855f7" clip-path="url(#inner)"/>
+  <rect id="frame" x="125" y="95" width="70" height="60" fill="#f59e0b" clip-path="url(#ring)"/>
+  <circle id="half" cx="215" cy="125" r="25" fill="#0f172a" mask="url(#plain)"/>
+</svg>

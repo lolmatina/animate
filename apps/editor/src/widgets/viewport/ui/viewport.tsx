@@ -2,11 +2,15 @@ import { useEffect, useRef } from "react";
 
 import { useArtboardLabels } from "@/entities/artboard";
 import { SelectionContextMenu } from "@/features/edit-structure";
+import { useSvgDrop } from "@/features/import-svg";
 import { PreviewPanel } from "@/features/view-options";
 import { mountCanvas, useEngine } from "@/shared/engine";
 import { cn } from "@/shared/lib";
 
-/** The infinite canvas: every artboard, the overlay, and artboard names. */
+/**
+ * The infinite canvas: every artboard, the overlay, and artboard names.
+ * SVG files dropped on it are imported.
+ */
 export function Viewport() {
   const engine = useEngine();
   const container = useRef<HTMLDivElement>(null);
@@ -16,6 +20,7 @@ export function Viewport() {
     const el = container.current;
     return el ? mountCanvas(engine, el) : undefined;
   }, [engine]);
+  useSvgDrop(container);
 
   return (
     <div className="relative min-w-0 flex-1 overflow-hidden bg-canvas">

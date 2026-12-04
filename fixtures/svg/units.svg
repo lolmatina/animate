@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="50mm" height="30mm" viewBox="0 0 100 40"
+    preserveAspectRatio="xMidYMid meet">
+  <!-- Absolute units (mm at 96 dpi) and a viewBox whose aspect ratio differs from the size:
+       usvg folds both into the root transform. -->
+  <rect id="box" x="0" y="0" width="100" height="40" fill="#e0f2fe" stroke="#0369a1" stroke-width="0.5pt"/>
+  <circle id="mark" cx="50" cy="20" r="1cm" fill="#0284c7"/>
+</svg>
