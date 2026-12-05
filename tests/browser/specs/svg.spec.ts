@@ -9,14 +9,19 @@ import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { PNG } from "pngjs";
 
-const EDITOR = "http://localhost:4175/";
-const SVG_DIR = join(import.meta.dirname, "../../../fixtures/svg");
+import {
+  apply,
+  call,
+  canvas,
+  compare,
+  frames,
+  openProject,
+  undoLabel,
+  useFileFallbacks,
+  type View,
+} from "./lib/editor";
 
-interface View {
-  x: number;
-  y: number;
-  zoom: number;
-}
+const SVG_DIR = join(import.meta.dirname, "../../../fixtures/svg");
 
 interface Artboard {
   key: string;
@@ -28,40 +33,13 @@ interface Artboard {
   active: boolean;
 }
 
-const canvas = (page: Page) => page.locator("[data-testid=viewport] canvas:not([data-ruler])");
-
-/** Calls a method of the engine's `EditorApp`; JSON results are parsed. */
-async function call<T>(page: Page, method: string, ...args: unknown[]): Promise<T> {
-  const text = await page.evaluate(
-    ([m, a]) => {
-      type App = Record<string, (...x: unknown[]) => string | undefined>;
-      const app = (window as unknown as { editor: { app: App } }).editor.app;
-      return app[m as string]!(...(a as unknown[]));
-    },
-    [method, args] as const,
-  );
-  return (typeof text === "string" ? JSON.parse(text) : undefined) as T;
-}
-
-async function apply(page: Page, commands: unknown[]) {
-  await call(page, "apply", JSON.stringify(commands));
-}
-
-async function undoLabel(page: Page): Promise<string | null> {
-  return (await call<{ undoLabel: string | null }>(page, "history")).undoLabel;
-}
-
 async function artboards(page: Page): Promise<Artboard[]> {
   return call<Artboard[]>(page, "artboards");
 }
 
 /** Opens the `shapes` fixture. Returns the page's errors, collected from now on. */
 async function open(page: Page): Promise<string[]> {
-  const errors: string[] = [];
-  page.on("pageerror", (e) => errors.push(e.message));
-  page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
-  await page.goto(`${EDITOR}projects/new?fixture=shapes`);
-  await expect(canvas(page)).toBeVisible();
+  const errors = await openProject(page, "shapes");
   await expect(page.getByRole("treeitem", { name: /Shapes/ }).first()).toBeVisible();
   return errors;
 }
@@ -82,79 +60,9 @@ async function importFile(page: Page, file: string, target: "artboard" | "new") 
   await expect(page.locator("[data-slot=dialog-overlay]")).toHaveCount(0);
 }
 
-/**
- * Draws now (direct `EditorApp` calls ask for no frame), then waits two
- * animation frames so the canvas is on screen.
- */
-async function frames(page: Page) {
-  await page.evaluate(() => {
-    (window as unknown as { editor: { frame(): void } }).editor.frame();
-    return new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-  });
-}
-
-/** Largest channel difference between pixel `i` of `a` and pixel `j` of `b`. */
-function channelDiff(a: PNG, i: number, b: PNG, j: number): number {
-  let d = 0;
-  for (let c = 0; c < 3; c++) d = Math.max(d, Math.abs(a.data[i * 4 + c]! - b.data[j * 4 + c]!));
-  return d;
-}
-
-/** True when a neighbor of pixel (x, y) differs from it by more than 24/255. */
-function isEdge(img: PNG, x: number, y: number): boolean {
-  const i = y * img.width + x;
-  for (let dy = -1; dy <= 1; dy++) {
-    for (let dx = -1; dx <= 1; dx++) {
-      const nx = Math.min(Math.max(x + dx, 0), img.width - 1);
-      const ny = Math.min(Math.max(y + dy, 0), img.height - 1);
-      if (channelDiff(img, i, img, ny * img.width + nx) > 24) return true;
-    }
-  }
-  return false;
-}
-
-/**
- * Pixels whose largest channel difference exceeds 16/255, overall and away
- * from edges, inside an inset (the artboard frame is drawn on its border).
- */
-function compare(a: PNG, b: PNG, inset: number) {
-  let over = 0;
-  let overInside = 0;
-  let sum = 0;
-  let n = 0;
-  const worst: [number, number, number][] = [];
-  for (let y = inset; y < a.height - inset; y++) {
-    for (let x = inset; x < a.width - inset; x++) {
-      const i = y * a.width + x;
-      const d = channelDiff(a, i, b, i);
-      sum += d;
-      n++;
-      if (d > 16) {
-        over++;
-        if (!isEdge(a, x, y) && !isEdge(b, x, y)) {
-          overInside++;
-          if (worst.length < 8) worst.push([x, y, d]);
-        }
-      }
-    }
-  }
-  const meanDiff = sum / n;
-  return {
-    percentOver16: +((100 * over) / n).toFixed(3),
-    nonEdgePixelsOver16: overInside,
-    meanDiff: +meanDiff.toFixed(3),
-    worst,
-    edgeOnly: overInside <= 4 && meanDiff <= 1,
-  };
-}
-
 test.beforeEach(async ({ page }) => {
   // The file input fallback runs; native pickers cannot be driven headless.
-  await page.addInitScript(() => {
-    const w = window as unknown as Record<string, unknown>;
-    delete w.showOpenFilePicker;
-    delete w.showSaveFilePicker;
-  });
+  await useFileFallbacks(page);
 });
 
 // The fixtures that import exactly (no report items).

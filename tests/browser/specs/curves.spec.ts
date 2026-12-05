@@ -4,48 +4,24 @@
 // interpolation panel's presets and numbers. Checked through the engine's
 // JSON queries and pixels.
 import { expect, test, type Page } from "@playwright/test";
-import { PNG } from "pngjs";
 
-const EDITOR = "http://localhost:4175/";
+import {
+  BACKGROUND,
+  call,
+  drag,
+  lanePoint,
+  near,
+  openProject,
+  pixel,
+  RED,
+  toPage,
+} from "./lib/editor";
 
 // Room for the canvas above the Curves panel and the timeline.
 test.use({ viewport: { width: 1200, height: 900 } });
 
-interface View {
-  x: number;
-  y: number;
-  zoom: number;
-}
-
-const canvas = (page: Page) => page.locator("[data-testid=viewport] canvas:not([data-ruler])");
 const lanes = (page: Page) => page.getByTestId("timeline-lanes");
 const curves = (page: Page) => page.getByTestId("curves-canvas");
-
-/** Calls a method of the engine's `EditorApp`; JSON results are parsed. */
-async function call<T>(page: Page, method: string, ...args: unknown[]): Promise<T> {
-  const result = await page.evaluate(
-    ([m, a]) => {
-      type App = Record<string, (...x: unknown[]) => unknown>;
-      const app = (window as unknown as { editor: { app: App } }).editor.app;
-      return app[m as string]!(...(a as unknown[]));
-    },
-    [method, args] as const,
-  );
-  return (typeof result === "string" ? JSON.parse(result) : result) as T;
-}
-
-/** Page coordinates of a canvas point (the artboard is at the origin). */
-async function toPage(page: Page, x: number, y: number): Promise<[number, number]> {
-  const view = await call<View>(page, "view");
-  const box = (await canvas(page).boundingBox())!;
-  return [box.x + (x - view.x) * view.zoom, box.y + (y - view.y) * view.zoom];
-}
-
-/** Lanes point of time `t` on row `row` (`-1`: the time ruler). */
-async function lanePoint(page: Page, t: number, row: number): Promise<[number, number]> {
-  const box = (await lanes(page).boundingBox())!;
-  return [box.x + 12 + (box.width - 24) * t, box.y + 24 + 24 * row + 12];
-}
 
 /**
  * Curves point of time `t` and value `v` for the rect's X track keyed 50 →
@@ -55,28 +31,6 @@ async function curvePoint(page: Page, t: number, v: number): Promise<[number, nu
   const box = (await curves(page).boundingBox())!;
   const ppv = (box.height - 24 - 32) / 100;
   return [box.x + 12 + (box.width - 24) * t, box.y + 40 + (150 - v) * ppv];
-}
-
-async function pixel(page: Page, [x, y]: [number, number]): Promise<[number, number, number]> {
-  await page.waitForTimeout(100);
-  const png = PNG.sync.read(
-    await page.screenshot({ clip: { x: Math.round(x), y: Math.round(y), width: 1, height: 1 } }),
-  );
-  return [png.data[0]!, png.data[1]!, png.data[2]!];
-}
-
-function near(actual: [number, number, number], expected: [number, number, number]) {
-  expect(actual.every((v, i) => Math.abs(v - expected[i]!) <= 4), `${actual} ~ ${expected}`).toBe(
-    true,
-  );
-}
-
-async function drag(page: Page, from: [number, number], to: [number, number]) {
-  await page.mouse.move(...from);
-  await page.mouse.down();
-  await page.mouse.move((from[0] + to[0]) / 2, (from[1] + to[1]) / 2, { steps: 4 });
-  await page.mouse.move(...to, { steps: 4 });
-  await page.mouse.up();
 }
 
 type Ease = "hold" | "linear" | [number, number, number, number];
@@ -106,20 +60,13 @@ function closeEase(actual: Ease | undefined, expected: [number, number, number, 
   expect(a.every((v, i) => Math.abs(v - expected[i]!) < 0.02), `${a} ~ ${expected}`).toBe(true);
 }
 
-const RED: [number, number, number] = [0xef, 0x44, 0x44];
-const BACKGROUND: [number, number, number] = [0xf5, 0xf5, 0xf4];
-
 /**
  * Opens the `shapes` fixture in Animate mode, keys the rect's x from 50 (at
  * 0 s) to 150 (at 0.5 s, linear), shows the Curves panel and moves the
  * playhead to frame 15 (0.25 s), where the linear rect spans x 60–140.
  */
 async function openCurves(page: Page): Promise<string[]> {
-  const errors: string[] = [];
-  page.on("pageerror", (e) => errors.push(e.message));
-  page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
-  await page.goto(`${EDITOR}projects/new?fixture=shapes`);
-  await expect(canvas(page)).toBeVisible();
+  const errors = await openProject(page, "shapes");
   await page.getByRole("radio", { name: "Animate" }).click();
   await expect(page.getByTestId("timeline")).toBeVisible();
   await page.mouse.click(...(await lanePoint(page, 0.5, -1)));
@@ -168,7 +115,8 @@ test("curve handle drag changes the animation at a mid time, with undo", async (
   const keys = await rectKeys(page);
   closeEase(keys[0]![2], [0.1, 1, 2 / 3, 2 / 3]);
   expect((await call<{ undoLabel: string }>(page, "history")).undoLabel).toBe("Edit curve");
-  // At frame 15 the eased rect is at x ≈ 128 (spanning 88–168); the probe is\n  // on its top edge, above the ellipse.
+  // At frame 15 the eased rect is at x ≈ 128 (spanning 88–168); the probe is
+  // on its top edge, above the ellipse.
   near(await pixel(page, probe), RED);
 
   await page.keyboard.press("Control+z");

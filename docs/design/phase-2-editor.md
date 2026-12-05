@@ -681,7 +681,7 @@ Each milestone ends with all CI checks green and a visual check in the browser (
 6. ✅ **Animate.** Design/Animate modes, animation list, timeline (track list, key lanes, ruler, playhead, scrubbing, playback, key select/drag/copy, interpolation, frame snapping), Canvas2D parity preview. Plan below; settled details, sizes and tests in "Milestone 6 — settled details" (end of section 8).
 7. ✅ **Curve editor.** Value graph in a Curves panel above the timeline, handle editing, flat-segment box, key drags in time and value, presets (with the easings.net family), interpolation panel. Plan below; settled details, sizes and tests in "Milestone 7 — settled details" (end of section 8).
 8. ✅ **SVG import.** `usvg` mapping, gradient transforms, clip paths, import report, paste; size measured; browser comparison against Chrome's SVG rendering. Plan below; settled details, sizes and tests in "Milestone 8 — settled details" (end of section 8).
-9. **Hardening.** Benchmark document and editor performance tests in CI, the remaining Playwright flows (WYSIWYG check), README roadmap Status and CLAUDE.md updates.
+9. **Hardening.** Benchmark document and editor performance tests in CI, the remaining Playwright flows (WYSIWYG check), README roadmap Status and CLAUDE.md updates. Plan below.
 
 ### Milestone 5 plan — approved
 
@@ -1104,3 +1104,188 @@ Order of work. As before, each step ends with native tests, its boundary, its UI
 - `.svgz`.
 - A drop highlight, and several dropped files as one undo step.
 - SVG export (Phase 4).
+
+### Milestone 9 plan — approved
+
+Order of work. Each step ends with its tests and the checks it touches; the last step runs every check in CLAUDE.md.
+
+1. **Test stability first:** the readiness signal, shared spec helpers, and the local test runner (below). The later specs build on the helpers.
+2. **Benchmark generators and the timing harness** (`tests/browser/bench/`), the `editor-perf` project and its specs, and the release-build check.
+3. **Measurements** on a release build: locally, then in the CI image with Docker (`--cpus=4`), so CI's numbers are known before any commit. The open items (strokes, redraws) are measured here. **Stop point:** I present the numbers. If a budget or a proposed threshold is missed, I stop with options; nothing changes silently.
+4. **Changes the measurements call for**, only as approved in step 3.
+5. **WebGL context loss:** the message, the autosave flush, and its test.
+6. **The WYSIWYG check**, and the `files.ts` Vitest.
+7. **CI step, all checks, doc updates:** "Milestone 9 — settled details", milestone 9 ✅, this doc's status done, README roadmap, CLAUDE.md.
+
+**The benchmark document (§8.3).**
+- **Generator:** TypeScript, `tests/browser/bench/document.ts`. It exports `benchmarkDocument(): string` (a project file) and `largeSvg(paths): string` (see "Large-import case"). It uses a seeded PRNG (mulberry32), so every run on every machine gets the same bytes.
+- **Why TS, not Rust:** the browser job runs in the Playwright image without a Rust toolchain (it downloads the wasm builds). A TS generator runs in the spec's own process, so CI needs no extra artifact and no checked-in file. The native bench keeps its own generator (`crates/editor/examples/bench.rs`).
+- **How runs get the file:**
+  - The perf specs generate it in memory at test time (a few ms). They open it the way a user does: Open file… on the projects page, with `setFiles` and a buffer, so `check_file`, `ProjectStore` and the route all run. As in `projects.spec.ts`, the File System Access API is removed so the file input fallback is used.
+  - Nothing is written to disk or committed, in CI or locally.
+  - For manual profiling, `pnpm --filter @ani-mate/browser-tests bench:files` writes `benchmark.animate` and `large.svg` to `tests/browser/bench/out/` (gitignored), to open in `pnpm --filter @ani-mate/editor dev`. It runs `node bench/write.ts`, which works because Node strips TypeScript types from 22.18 on (local: 22.20). CI never runs it.
+- Before measuring, a spec checks the counts through the editor's queries: 10 artboards, 1,000 nodes, 5,000 keys.
+- **Contents:**
+  - **Artboards:** 10 white artboards, 400 × 300, in a 5 × 2 grid with the 80-unit gap (`editor.x`/`y`). There is no saved view, so opening zooms to fit (about 0.33 in a 1280 × 800 window). Every node is then drawn in every frame, the worst case for per-frame CPU.
+  - **Nodes:** 100 per artboard, as 10 groups of 9 shapes.
+    - Shapes: rects with corner radii, ellipses, and cubic paths of 6–12 vertices, rotated and scaled.
+    - Fills: 60 % solid, 20 % linear, 20 % radial.
+    - Strokes: half of the shapes, 1–3 px wide; a tenth of the strokes are translucent.
+    - In each artboard, one group is a clip group (its first child has `clip: true`) and one group has opacity 0.8 (drawn as a layer).
+  - **Animations:** one per artboard ("Main", 2 s, 60 fps, loop) with 50 tracks of 10 keys. That is 500 keys per artboard, 5,000 in all.
+    - Properties: `x`, `y`, `rotation`, `scaleX`, `opacity`, `fills.0.color`, `strokes.0.width`.
+    - Eases: linear, hold, and cubic presets.
+  - About 0.5 MB of JSON.
+
+**How the editor is timed (all perf specs).**
+- **Release builds only.** `editor-wasm` exports `debug_build()` (`cfg!(debug_assertions)`). On a debug build the perf specs fail at once with "run `pnpm build:editor-wasm` first". CI always has the release build.
+- **The timers live in the test, not the app.** An init script (`page.addInitScript`) installs the probes:
+  - **Input:** a window capture listener starts a timer and a window bubble listener stops it, for pointer, wheel, key, input, click and context-menu events. Between the two run our handlers (canvas, timeline) and React's root listeners, including the synchronous React work of discrete events.
+  - **Frames:** `window.requestAnimationFrame` is wrapped, so each callback is timed from its start until a microtask queued after it returns. React 19 queues its `useSyncExternalStore` updates in a microtask during `Engine.flush`, so the timing microtask runs after React's render and commit.
+  - **One sample per frame:** the input time since the previous frame, plus that frame's callbacks. That covers event handling, `app.frame` (drawing and GL submission), the change set and the React commit: §8.3's "per-frame CPU".
+  - **Not counted:** the browser's style, layout and paint of the DOM, and the GPU process, where SwiftShader rasterizes.
+  - **Recorded for information:** the frame interval (from rAF timestamps), and draw calls per frame (from a wrapper around `drawElements`).
+  - The app ships nothing for tests; `debug_build` is the only addition.
+- **Discrete actions** (clicks, imports, expanding a group) are timed as busy time: the samples summed from the action to the first frame that draws its result.
+- **Open** is timed as wall time in the page: from the click to the `data-ready` signal (see "Test stability"), observed with a `MutationObserver`.
+- **The input is real:** `page.mouse` (through CDP), so pointer capture and coalesced events behave as they do for a user. There is one move per frame: after each move, the spec waits for the next rAF.
+- **Statistics:** median and p95 over the samples, computed as in the stress test. Each spec prints one line per measurement and adds it as a test annotation.
+- **Window:** 1280 × 800 at DPR 1, WebGL2 on SwiftShader, as in the other editor specs.
+
+**Editor performance tests (project `editor-perf`, `specs/perf.spec.ts`).**
+
+| Test | Steps | Samples | Fails (CI and local) | Local warning |
+|---|---|---|---|---|
+| Drag, Design mode | Benchmark open at fit; click a group (10 nodes) in artboard 1; drag it back and forth | 20 warm-up frames, then 200 | p95 > 16 ms | median > 8 ms |
+| Drag, Animate mode | Same, in Animate mode at 1 s: each update keys `x`/`y` and patches the 500-key animation | 20 + 200 | p95 > 16 ms | median > 8 ms |
+| Drag start | The first frame of each drag (gesture begin, snapper build), not part of the 200 | 1 per drag | > 100 ms | — |
+| Inspector edit | Select a shape; type an X value (not timed); Enter, then the frame that draws it | 5 + 30 | p95 > 16 ms | median > 8 ms |
+| Scrub | Animate mode with the timeline shown and a node selected (the inspector follows the playhead); scrub the lanes' ruler across the 2 s and back | 10 + 120 | p95 > 16 ms | median > 8 ms |
+| Hover | Design mode at fit; pointer moves across shapes, so the hover target changes on most frames | 10 + 120 | p95 > 16 ms | median > 8 ms |
+| Selection | Click shapes one after another (only the selection changes) | 3 + 20 | max > 100 ms | — |
+| Open | From the click on the project in the projects list to `data-ready`, with the layers panel rendered; the engine is warm (another project was opened first) | 5, median | never | median > 500 ms |
+| Open, cold | A page load of the project's URL (wasm compile, WebGL2 context) to `data-ready` | 1 | never | reported |
+
+- **Hover and selection** are not in §8.3's table.
+  - Hover is input-to-pixel, so it gets the input budget.
+  - Discrete actions (clicks, expanding a group) get 100 ms, the point below which a response feels immediate.
+  - Together they measure §9's open item.
+- **Gates:** above 16 ms fails everywhere, as the stress test fails locally too. Above 8 ms only warns, and only locally.
+
+**Large-import case (same project, `specs/perf-import.spec.ts`).**
+- **Generator:** `largeSvg(5000)`, in the same module. One top-level `<g id="layer1">` holds 4,500 paths directly. That mirrors milestone 8's 7,571-layer Inkscape file, whose biggest group had about 5,000 children. It also holds 50 groups of 10 paths each: transformed, every fifth one clipped, with linear gradients. In all: about 5,000 paths, 5,600 layers and 0.6 MB.
+- **Steps:** the SVG is imported into the `shapes` fixture as a new artboard. That is milestone 8's case, so the numbers compare with its table.
+
+| Step | Measure | Fails |
+|---|---|---|
+| Import (from the Import button to the first frame with the import) | busy time | > 1,000 ms |
+| Hover over the artwork at fit | per frame, 10 + 60 | p95 > 16 ms |
+| Click a path (selects its group) | busy time, 5 clicks | max > 100 ms |
+| Drag the selection | per frame, 10 + 60 | p95 > 16 ms |
+| Expand `layer1` in the layers panel | busy time | > 100 ms |
+| Rows mounted with `layer1` expanded | count of `treeitem`s | > 60 |
+| Click a row in the middle of the list (after scrolling to it) | busy time | > 100 ms |
+
+- Every value in milestone 8's "Before" column fails these: 5,039 rows, 750–2,100 ms per row click, 680 ms per canvas click, about 300 ms per drag move. The one exception is the import's 445 ms, which would pass the 1 s threshold; that regression stays visible only in the native bench.
+
+**Keeping timings apart.**
+- `editor-perf` has `workers: 1` and runs alone. In CI it is its own step after the editor step (`--project=editor-perf --no-deps`), like the stress test.
+- **Locally today**, `playwright test` can run the stress test while editor tests are still running, because the stress test waits only for the snapshots. So the `test` script becomes a small runner, `tests/browser/run.mjs`, that does what CI does, in order:
+  1. snapshots and editor, in parallel;
+  2. stress, alone;
+  3. editor-perf, alone.
+
+  It runs all three even when one fails, and exits non-zero if any failed. A bare `playwright test` keeps working: `dependencies` run editor-perf after stress.
+- **CI time:** the browser job takes 1 m 48 s now, of which the editor step is 29 s. Expected additions: 40–60 s for `editor-perf`, and 10–15 s in the editor step for the new specs.
+
+**Open items (§9), measured in step 3.**
+- **GL strokes draw their mesh twice.**
+  - **Draw calls:** counted per frame, split into color passes and clearing passes (the `drawElements` wrapper; clearing passes run with color writes off).
+  - **A/B:** against a temporary build without the clearing pass. That build is wrong only where a translucent stroke overlaps itself, so its cost is representative. The drag and hover benchmarks run three times on each build, alternating. Reported: CPU per frame and frame interval.
+  - **Recommendation:** adopt the change below if the clearing passes cost 10 % or more of a benchmark's median frame CPU, or if a budget is missed and they are a large part of it.
+    - The change: **opaque strokes draw in one pass.** A stroke whose colors all have alpha 255, drawn at opacity 1, blends the same opaque color where its triangles overlap, so it needs no stencil marks. Translucent strokes keep both passes.
+    - It changes `GlRenderer`, so the runtime wasm changes too (expected: under 0.1 KB). The GL snapshots must pass without `test:update`.
+  - Otherwise it stays in §9, with the numbers.
+- **Hover and selection redraw all artwork.**
+  - Measured by the Hover and Selection tests, on the benchmark document and on the large import.
+  - If they pass, it stays in §9 with the numbers.
+  - If one fails, I stop and propose the artwork render target, with numbers:
+    - **How it works:** the artwork is drawn into an offscreen MSAA target when the document, playhead, camera or size changes. A frame that changes only the overlay composites that texture and draws the overlay over it.
+    - **Costs:** one canvas-sized target (4 bytes per pixel per sample), and `needs_render` split into artwork and overlay.
+    - **Limit:** a drag still redraws everything.
+  - **Caveat:** under SwiftShader, the main thread can wait for the GPU process when the command buffer fills. If hover samples include such waits, the frame interval and draw counts will show it, and I report it as such.
+- **WebGL context loss: there is no message today.** The app has no `webglcontextlost` listener, although the scope table says the editor shows one. To add:
+  - `Engine` listens for `webglcontextlost` on its canvas and publishes a `context` topic.
+  - `EditorApp::frame` skips GL drawing once `is_context_lost()` is true. The timeline, curves and rulers are Canvas2D and keep working.
+  - GL object creation in `animate-render` returns `None` or `Err` instead of panicking, so the wasm instance cannot trap. Autosave can still read the project.
+  - `features/autosave` saves at once on the topic.
+  - `widgets/viewport` covers the canvas with "The graphics context was lost. Your work is saved in this browser." and a **Reload** button (`location.reload()`); canvas input is ignored behind it.
+  - No feature imports another.
+  - Restoring the context stays deferred (Phase 4).
+  - **Test** (`editor.spec.ts`): make an edit, then call `WEBGL_lose_context.loseContext()`. The message shows, autosave reports saved, and there are no page errors. Reload opens the project with the edit.
+
+**Remaining Playwright flows.** §8.2 checked against the existing tests:
+
+| §8.2 item | Status |
+|---|---|
+| Draw a rectangle, undo/redo; pen path; group, clip and release | done: `tools.spec.ts` |
+| Keyframe in Animate mode, scrub and play | done: `animate.spec.ts` |
+| Curve handle drag | done: `curves.spec.ts` |
+| SVG import compared with Chrome | done: `svg.spec.ts` |
+| Autosave survives a reload | done: `projects.spec.ts` |
+| **WYSIWYG check** | missing: `wysiwyg.spec.ts` (next section) |
+| Native: tools, marquee, handle modes, snapping; projection equivalence; display-list and SVG goldens | done: `tools.rs`, `workspace.rs`, `fixtures.rs` (compares templates, which is stricter than the goldens), goldens |
+| Format: the six new fixtures and the three invalid ones | done |
+| Vitest: change-set store, `ProjectStore` | done |
+| **Vitest: file fallbacks** | missing. `projects.spec.ts` covers them in a browser. I'll add `shared/lib/files.test.ts` with a stubbed DOM: without the File System Access API, `saveFile` downloads with the right name and type, and `openFile` uses the file input. It also covers `fileName` and `baseName`. |
+
+**WYSIWYG check (`specs/wysiwyg.spec.ts`, project `editor`).**
+- **Cases:**
+  - In Design mode: `paints`, `clip-with-layers`, `compound-path`, `group-opacity`.
+  - In Animate mode: `easing` at frame 30, against the runtime at 0.5 s.
+  - An edited document: a rectangle drawn with the tool, given a linear fill and a stroke, and rotated, plus a hidden layer (left out on both sides).
+- **Editor side:**
+  - Set up the view: the artboard background is set to white where it is transparent (the export carries it), nothing is selected, the pointer is off the canvas, the rulers are off, and the zoom is 1 with the artboard on whole pixels (as `svg.spec.ts` does).
+  - Screenshot the artboard's rectangle.
+  - There is no switch for the overlay. With no selection and no hover, the only overlay inside the artboard is its frame, on the border, so the comparison skips a 2 px inset, as `svg.spec.ts` does.
+- **Runtime side:** export with Ctrl+E (the download fallback). The snapshot page (`tests/browser`, port 4174) gains `renderData(json, { renderer, artboard, time })`, which draws the file at its size and DPR 1, paused at that time.
+- **Comparison:**
+  - The runtime's WebGL2 backend is the editor's own renderer, so every pixel inside the inset must match to 2/255 per channel.
+  - Canvas2D, the runtime's default, must meet the §6.3 parity rule.
+  - If a case fails beyond that, I stop and show the images and the numbers.
+
+**Test stability.**
+- **Cause:** every editor test starts in a fresh browser context. Before the canvas shows, it compiles the 1.25 MB wasm, creates a SwiftShader WebGL2 context, compiles shaders and tessellates. This machine has 12 logical CPUs, so Playwright runs 6 workers by default, each with its own Chromium and GPU process. Under load, the first step runs past `expect`'s 5 s timeout. GitHub's runners have 4 vCPUs, so CI runs 2 workers, and CI has not failed this way.
+- **Fix (recommended): a readiness signal, and a longer wait for that first step only.**
+  - `mountCanvas` sets `data-ready` on the viewport after the first frame it draws at a non-zero size, and clears it on unmount. It is also the end point of the Open timing.
+  - **Shared helpers:** `tests/browser/specs/lib/editor.ts` collects the helpers the specs copy today (`canvas`, `toPage`, `pixel`, `call`, `apply`, `frames`, `compare`). It adds `openProject(page, fixture)`, which waits for the project URL and `[data-testid=viewport][data-ready]` with a 30 s timeout. Every editor spec uses it, and later steps keep 5 s.
+  - The editor project's test timeout goes from 30 to 60 s, so a slow first load still leaves time for the rest of the test.
+  - Workers stay at the default, so CI does not get slower; the wait returns as soon as the editor is ready.
+  - **Rejected:**
+    - Fewer workers would slow every local run, and would still fail on a busy enough machine.
+    - A longer wait without a signal would wait on `toBeVisible`, which the canvas passes before its first frame.
+- **Check:** three runs of the editor project with the default workers, before and after the fix, with the CPU load shown. If first steps still time out, I propose `workers: 4` for the editor project, locally only, with the numbers.
+- **Settled in step 1** (notes for "Milestone 9 — settled details"):
+  - **`data-ready`:** `mountCanvas` sets it in its resize handler, after `engine.frame()`, when the device size is non-zero, and removes it on unmount. Each project open mounts the viewport again, so the signal is per open.
+  - **`specs/lib/editor.ts`:** `openProject` (returns the page's errors, collected before `goto`), `waitProject` (the URL and `data-ready`, 30 s each; also used after a reload and after opening a file), `collectErrors`, `useFileFallbacks`, `call`, `apply`, `undoLabel`, `frames`, `toPage`, `lanePoint`, `pixel`, `near`, `drag`, `compare`, and the `shapes` colors. Two copies differed:
+    - `call` in `tools` and `svg` dropped non-string results; the shared one passes them through, as `animate` and `curves` did. No spec reads such a result.
+    - `pixel` in `editor.spec.ts` did not wait; the call sites all waited 100 ms first. The shared one waits, and those waits are gone.
+  - **Timeout:** the editor project's is 60 s. Workers stay at the default.
+  - **`run.mjs`:** it starts Playwright's CLI with `node` (no shell, so forwarded arguments keep their quoting) and puts the package's `node_modules/.bin` on `PATH`, so `node run.mjs` works outside a pnpm script (the config's web server runs `vite`). Extra arguments go to every step. `editor-perf` is a commented step in `run.mjs` and a comment in the config.
+  - **Measurements** (12 logical CPUs, 6 workers; full suite = snapshots, editor, stress; "load" = 6 node busy loops):
+    - **HEAD, before any change:** 2 quiet runs (background 16–67 %, 98 % during the run) and 2 loaded runs (56–65 % before, 99–100 % during): 70/70 each. In every run the stress test started after the last editor test (gaps of 0.7–1.4 s), so a bare `playwright test` did not overlap them here.
+    - **Mid-session, another application took 5.4 GB:** commit memory fell to 1.7 GB free, and in a 6-worker editor run a Playwright worker died with "Fatal process out of memory: Zone". So the comparison was rerun in alternation against a HEAD worktree with the same wasm builds: HEAD (`playwright test`) 3 quiet and 2 loaded runs, 70/70 each; this step (`node run.mjs`) 2 quiet and 2 loaded runs, 70/70 each. The editor project alone, 3 runs: 30/30 each.
+    - **No first-step timeout in any run**, before or after. So the readiness wait is a safeguard here, not a measured fix, and the worker count stays.
+    - **Once, `transforms.svg matches Chrome` failed** (mean difference 42/255, not at edges), in a 2-worker run right after the out-of-memory crash. It did not recur in 12 repeats of the four comparisons, 11 runner runs or 3 editor runs. The cause is unknown; if it comes back, look at the images (`SVG_DEBUG_DIR`).
+    - **The stress test failed 4 of 11 runner runs** (p95 8.8–9.3 ms, gate 8 ms; median 4.0–4.8 ms). All 4 came in one window of 5 consecutive runs, one of them without a build before it. Right after, editor then stress as separate invocations passed 6/6 (p95 4.0–4.7 ms, with no gap and with a 10 s gap), and the runner passed its next 2 runs (p95 4.0–4.5 ms). The other runner runs: p95 4.0–7.8 ms. This matches the machine-load failures of milestones 6–8, not the runner.
+
+**Budgets.** This plan leaves §8.3 unchanged. The thresholds for hover, selection and the large import are new, and proposed above. If step 3 shows a budget or one of these thresholds missed, locally or in the CI image, I stop and present options with numbers.
+
+**Sizes.**
+- **Editor wasm:** `debug_build` and the context-loss check add under 1 KB (now 523.1 KB gzipped).
+- **Runtime:** byte-identical (same SHA-256), unless the opaque-stroke change is approved in step 3, which would add under 0.1 KB.
+
+**Not in this milestone:**
+- Restoring a lost WebGL context, and context loss in the runtime.
+- The Phase 1 open items: Linux snapshot baselines, and the stress test's 4 ms p95.
+- Any optimization that no missed budget calls for.

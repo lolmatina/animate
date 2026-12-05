@@ -29,13 +29,22 @@ export default defineConfig({
       : {}),
   },
   // The stress test runs alone, after the snapshots, so parallel workers
-  // cannot skew its timings. CI runs the two projects as separate steps
-  // (`--project=stress --no-deps`), so a snapshot failure does not skip it.
+  // cannot skew its timings. CI runs the projects as separate steps
+  // (`--project=stress --no-deps`), so a snapshot failure does not skip it;
+  // locally, `run.mjs` (the `test` script) does the same. A bare
+  // `playwright test` waits only for the snapshots before stress, so it can
+  // overlap the editor tests.
   projects: [
     { name: "snapshots", testMatch: /snapshots\.spec\.ts/ },
-    // The editor app's fixtures build (smoke test, projects, drawing tools).
-    // WebGL2 only.
-    { name: "editor", testMatch: /(editor|projects|tools|animate|curves|svg)\.spec\.ts/ },
+    // The editor app's fixtures build (smoke test, projects, drawing tools,
+    // Animate, curves, SVG import). WebGL2 only. Each test opens the editor
+    // in a fresh context; `openProject` (specs/lib/editor.ts) gives that
+    // first step 30 s, so the test gets 60 s to leave the rest its time.
+    {
+      name: "editor",
+      testMatch: /(editor|projects|tools|animate|curves|svg)\.spec\.ts/,
+      timeout: 60_000,
+    },
     {
       name: "stress",
       testMatch: /stress\.spec\.ts/,
@@ -46,6 +55,8 @@ export default defineConfig({
       // between runs, versus 4.0 to 5.7 ms with default flags (milestone 6).
       use: { launchOptions: { args: [] } },
     },
+    // Milestone 9 step 2 adds `editor-perf` here: `workers: 1`, depending on
+    // `stress`, and its own step in CI and in `run.mjs`.
   ],
   expect: {
     // Per-OS baselines: only rounding-level noise is tolerated.

@@ -121,6 +121,10 @@ export function mountCanvas(engine: Engine, container: HTMLElement): () => void 
     // Draw right away: resizing cleared the canvas (and the rulers).
     app.set_rulers(engine.rulers.shown);
     engine.frame();
+    // `data-ready`: the first frame at a non-zero size is drawn, so the view
+    // is framed and the canvas takes input. Tests wait for it (and time
+    // opening a project to it).
+    if (width > 0 && height > 0) container.dataset.ready = "";
   };
   const observer = new ResizeObserver(([entry]) => {
     if (!entry) return;
@@ -258,6 +262,7 @@ export function mountCanvas(engine: Engine, container: HTMLElement): () => void 
     canvas.remove();
     top.remove();
     left.remove();
+    delete container.dataset.ready;
   };
 }
 

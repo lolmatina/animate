@@ -4,15 +4,18 @@
 // Design-mode-only edits. Checked through the engine's JSON queries and
 // pixels.
 import { expect, test, type Page } from "@playwright/test";
-import { PNG } from "pngjs";
 
-const EDITOR = "http://localhost:4175/";
-
-interface View {
-  x: number;
-  y: number;
-  zoom: number;
-}
+import {
+  BACKGROUND,
+  call,
+  drag,
+  lanePoint,
+  near,
+  openProject,
+  pixel,
+  RED,
+  toPage,
+} from "./lib/editor";
 
 interface Animate {
   on: boolean;
@@ -24,61 +27,6 @@ interface Animate {
 interface Row {
   node: string;
   prop: string | null;
-}
-
-const canvas = (page: Page) => page.locator("[data-testid=viewport] canvas:not([data-ruler])");
-const lanes = (page: Page) => page.getByTestId("timeline-lanes");
-
-/** Calls a method of the engine's `EditorApp`; JSON results are parsed. */
-async function call<T>(page: Page, method: string, ...args: unknown[]): Promise<T> {
-  const result = await page.evaluate(
-    ([m, a]) => {
-      type App = Record<string, (...x: unknown[]) => unknown>;
-      const app = (window as unknown as { editor: { app: App } }).editor.app;
-      return app[m as string]!(...(a as unknown[]));
-    },
-    [method, args] as const,
-  );
-  return (typeof result === "string" ? JSON.parse(result) : result) as T;
-}
-
-/** Page coordinates of a canvas point (the artboard is at the origin). */
-async function toPage(page: Page, x: number, y: number): Promise<[number, number]> {
-  const view = await call<View>(page, "view");
-  const box = (await canvas(page).boundingBox())!;
-  return [box.x + (x - view.x) * view.zoom, box.y + (y - view.y) * view.zoom];
-}
-
-/**
- * Page coordinates on the lanes of time `t` (the 1 s animation is fitted
- * between 12 px from each edge) and of row `row` (the time ruler is 24 px,
- * rows 24 px; `-1` is the ruler).
- */
-async function lanePoint(page: Page, t: number, row: number): Promise<[number, number]> {
-  const box = (await lanes(page).boundingBox())!;
-  return [box.x + 12 + (box.width - 24) * t, box.y + 24 + 24 * row + 12];
-}
-
-async function pixel(page: Page, [x, y]: [number, number]): Promise<[number, number, number]> {
-  await page.waitForTimeout(100);
-  const png = PNG.sync.read(
-    await page.screenshot({ clip: { x: Math.round(x), y: Math.round(y), width: 1, height: 1 } }),
-  );
-  return [png.data[0]!, png.data[1]!, png.data[2]!];
-}
-
-function near(actual: [number, number, number], expected: [number, number, number]) {
-  expect(actual.every((v, i) => Math.abs(v - expected[i]!) <= 4), `${actual} ~ ${expected}`).toBe(
-    true,
-  );
-}
-
-async function drag(page: Page, from: [number, number], to: [number, number]) {
-  await page.mouse.move(...from);
-  await page.mouse.down();
-  await page.mouse.move((from[0] + to[0]) / 2, (from[1] + to[1]) / 2, { steps: 4 });
-  await page.mouse.move(...to, { steps: 4 });
-  await page.mouse.up();
 }
 
 /** The `x` keys of the rect: `[t, v]` pairs from the project file. */
@@ -100,9 +48,6 @@ async function rectKeys(page: Page): Promise<[number, number, string?][]> {
   });
 }
 
-const RED: [number, number, number] = [0xef, 0x44, 0x44];
-const BACKGROUND: [number, number, number] = [0xf5, 0xf5, 0xf4];
-
 /**
  * Opens the `shapes` fixture (rect 80 x 60 at (50, 60), ellipse at
  * (150, 60), path at (250, 60); no animation) and enters Animate mode,
@@ -110,11 +55,7 @@ const BACKGROUND: [number, number, number] = [0xf5, 0xf5, 0xf4];
  * errors, collected from now on.
  */
 async function openAnimate(page: Page): Promise<string[]> {
-  const errors: string[] = [];
-  page.on("pageerror", (e) => errors.push(e.message));
-  page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
-  await page.goto(`${EDITOR}projects/new?fixture=shapes`);
-  await expect(canvas(page)).toBeVisible();
+  const errors = await openProject(page, "shapes");
   await expect(page.getByRole("treeitem", { name: /Shapes/ }).first()).toBeVisible();
   await page.getByRole("radio", { name: "Animate" }).click();
   await expect(page.getByTestId("timeline")).toBeVisible();
@@ -122,7 +63,7 @@ async function openAnimate(page: Page): Promise<string[]> {
   return errors;
 }
 
-/** Drags the rect right by 100 units at frame 30: keys x 50 â†’ 150. */
+/** Drags the rect right by 100 units at frame 30: keys x 50 → 150. */
 async function keyRect(page: Page) {
   await page.mouse.click(...(await lanePoint(page, 0.5, -1)));
   await expect(page.getByTestId("frame")).toHaveValue("30");

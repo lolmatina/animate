@@ -6,22 +6,13 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 
-const EDITOR = "http://localhost:4175/";
+import { EDITOR, openProject, useFileFallbacks, waitProject } from "./lib/editor";
+
 const fixtures = join(import.meta.dirname, "../../../fixtures");
 
 test.beforeEach(async ({ page }) => {
-  await page.addInitScript(() => {
-    const w = window as unknown as Record<string, unknown>;
-    delete w.showOpenFilePicker;
-    delete w.showSaveFilePicker;
-  });
+  await useFileFallbacks(page);
 });
-
-async function newProject(page: Page, fixture: string) {
-  await page.goto(`${EDITOR}projects/new?fixture=${fixture}`);
-  await expect(page).toHaveURL(/\/projects\/[0-9a-f-]{36}$/);
-  await expect(page.locator("[data-testid=viewport] canvas:not([data-ruler])")).toBeVisible();
-}
 
 const inspectorX = (page: Page) => page.getByTestId("inspector").getByLabel("X", { exact: true });
 
@@ -37,7 +28,7 @@ test("/ goes to the projects; unknown routes go to /", async ({ page }) => {
 });
 
 test("edits are autosaved and survive a reload", async ({ page }) => {
-  await newProject(page, "shapes");
+  await openProject(page, "shapes");
   const url = page.url();
   await page.getByRole("treeitem", { name: /Rectangle rect/ }).click();
   await inspectorX(page).fill("77");
@@ -47,6 +38,7 @@ test("edits are autosaved and survive a reload", async ({ page }) => {
   await expect(page.getByTestId("autosave")).toHaveAttribute("data-state", "saved");
 
   await page.reload();
+  await waitProject(page);
   await expect(page).toHaveURL(url);
   await page.getByRole("treeitem", { name: /Rectangle rect/ }).click();
   await expect(inspectorX(page)).toHaveValue("77");
@@ -55,7 +47,7 @@ test("edits are autosaved and survive a reload", async ({ page }) => {
 });
 
 test("leaving the editor saves at once; the list renames and deletes", async ({ page }) => {
-  await newProject(page, "shapes");
+  await openProject(page, "shapes");
   await page.getByRole("treeitem", { name: /Ellipse ellipse/ }).click();
   await inspectorX(page).fill("12");
   await inspectorX(page).press("Enter");
@@ -90,7 +82,7 @@ test("leaving the editor saves at once; the list renames and deletes", async ({ 
 });
 
 test("export and save download files", async ({ page }) => {
-  await newProject(page, "clip-basic");
+  await openProject(page, "clip-basic");
   // Hide a layer: export leaves it out, the project file keeps it.
   const first = page.getByRole("treeitem").nth(1);
   await first.hover();
@@ -132,6 +124,6 @@ test("opening files adds projects; newer versions are refused", async ({ page })
   await expect(page.getByText("No projects yet")).toBeVisible();
 
   await open("paints.anim", readFileSync(join(fixtures, "paints.json"), "utf8"));
-  await expect(page).toHaveURL(/\/projects\/[0-9a-f-]{36}$/);
+  await waitProject(page);
   await expect(page.getByLabel("Project name")).toHaveValue("paints");
 });

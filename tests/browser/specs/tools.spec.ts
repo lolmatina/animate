@@ -3,71 +3,25 @@
 // / release, and a guide from the ruler. Checked through the engine's JSON
 // queries and pixels.
 import { expect, test, type Page } from "@playwright/test";
-import { PNG } from "pngjs";
 
-const EDITOR = "http://localhost:4175/";
-
-interface View {
-  x: number;
-  y: number;
-  zoom: number;
-}
-
-const canvas = (page: Page) => page.locator("[data-testid=viewport] canvas:not([data-ruler])");
-
-/** Calls a method of the engine's `EditorApp`; JSON results are parsed. */
-async function call<T>(page: Page, method: string, ...args: unknown[]): Promise<T> {
-  const text = await page.evaluate(
-    ([m, a]) => {
-      type App = Record<string, (...x: unknown[]) => string | undefined>;
-      const app = (window as unknown as { editor: { app: App } }).editor.app;
-      return app[m as string]!(...(a as unknown[]));
-    },
-    [method, args] as const,
-  );
-  return (typeof text === "string" ? JSON.parse(text) : undefined) as T;
-}
-
-/** Page coordinates of a canvas point (the artboard is at the origin). */
-async function toPage(page: Page, x: number, y: number): Promise<[number, number]> {
-  const view = await call<View>(page, "view");
-  const box = (await canvas(page).boundingBox())!;
-  return [box.x + (x - view.x) * view.zoom, box.y + (y - view.y) * view.zoom];
-}
-
-async function pixel(page: Page, [x, y]: [number, number]): Promise<[number, number, number]> {
-  await page.waitForTimeout(100);
-  const png = PNG.sync.read(
-    await page.screenshot({ clip: { x: Math.round(x), y: Math.round(y), width: 1, height: 1 } }),
-  );
-  return [png.data[0]!, png.data[1]!, png.data[2]!];
-}
-
-function near(actual: [number, number, number], expected: [number, number, number]) {
-  expect(actual.every((v, i) => Math.abs(v - expected[i]!) <= 4), `${actual} ≈ ${expected}`).toBe(
-    true,
-  );
-}
-
-async function drag(page: Page, from: [number, number], to: [number, number]) {
-  await page.mouse.move(...from);
-  await page.mouse.down();
-  await page.mouse.move((from[0] + to[0]) / 2, (from[1] + to[1]) / 2, { steps: 4 });
-  await page.mouse.move(...to, { steps: 4 });
-  await page.mouse.up();
-}
-
-const RED: [number, number, number] = [0xef, 0x44, 0x44];
-const GREEN: [number, number, number] = [0x22, 0xc5, 0x5e];
-const GRAY: [number, number, number] = [0xd9, 0xd9, 0xd9];
-const BACKGROUND: [number, number, number] = [0xf5, 0xf5, 0xf4];
+import {
+  apply,
+  BACKGROUND,
+  call,
+  canvas,
+  drag,
+  GRAY,
+  GREEN,
+  near,
+  openProject,
+  pixel,
+  RED,
+  toPage,
+  undoLabel,
+} from "./lib/editor";
 
 async function artboardKey(page: Page): Promise<string> {
   return (await call<{ key: string }[]>(page, "artboards"))[0]!.key;
-}
-
-async function undoLabel(page: Page): Promise<string | null> {
-  return (await call<{ undoLabel: string | null }>(page, "history")).undoLabel;
 }
 
 /**
@@ -76,18 +30,10 @@ async function undoLabel(page: Page): Promise<string | null> {
  * below the shapes. Returns the page's errors, collected from now on.
  */
 async function open(page: Page): Promise<string[]> {
-  const errors: string[] = [];
-  page.on("pageerror", (e) => errors.push(e.message));
-  page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
-  await page.goto(`${EDITOR}projects/new?fixture=shapes`);
-  await expect(canvas(page)).toBeVisible();
+  const errors = await openProject(page, "shapes");
   await expect(page.getByRole("treeitem", { name: /Shapes/ }).first()).toBeVisible();
   const artboard = await artboardKey(page);
-  await call(
-    page,
-    "apply",
-    JSON.stringify([{ type: "setArtboard", artboard, patch: { height: 260 } }]),
-  );
+  await apply(page, [{ type: "setArtboard", artboard, patch: { height: 260 } }]);
   await call(page, "zoom_to_fit");
   await page.evaluate(() =>
     (window as unknown as { editor: { invalidate(): void } }).editor.invalidate(),
